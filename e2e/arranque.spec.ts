@@ -25,9 +25,8 @@ const ESPERADO: Record<Exclude<Plataforma, 'otra'>, Esperado> = {
     // `Info.plist` y las indexa Launch Services (eso no se apaga), pero el equivalente del
     // menú contextual de Windows es la acción rápida del Finder, un `.workflow` en
     // `~/Library/Services` que se instala y se borra en caliente (`main/sistema/servicioFinder.ts`).
-    // Y auto-instalar SÍ: Squirrel.Mac no puede sin Developer ID, pero sustituir un `.app`
-    // es renombrar un directorio, y eso lo hace el relevo de `main/actualizacion/relevoMac.ts`.
-    // Que ESTA copia pueda (que esté donde se puede escribir) es otra pregunta, no la capacidad.
+    // El relevo de `main/actualizacion/relevoMac.ts` aplica el ZIP cuando la carpeta de la app
+    // admite escritura. La capacidad indica que la plataforma dispone de ese relevo.
     capacidades: { integracionShellEnCaliente: true, autoInstalarUpdate: true }
   },
   windows: {

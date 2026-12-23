@@ -5,7 +5,7 @@
 
 ## Contexto
 
-Tessera tiene una versión (`package.json`) y dos conjuntos de ficheros, uno por plataforma, que
+Tessera tiene una versión (`package.json`) y un conjunto de ficheros por plataforma, que
 electron-builder solo sabe producir en su propio sistema. Las apps instaladas se actualizan solas
 leyendo `latest.yml` (Windows) o `latest-mac.yml` (macOS) en una URL fija. electron-builder no
 escribe `minimumSystemVersion` en `latest-mac.yml`, y el relevo de macOS sustituye el bundle
@@ -30,8 +30,8 @@ entero: un Mac por debajo del mínimo de Electron acabaría con una app que no a
   (`parchearMinimoMac.mjs`): electron-updater compara con `os.release()` por `semver.lt`, macOS
   11–15 son Darwin 20–24 (+9) y desde la 26, Darwin 25 (−1). Un «12.0» tal cual es semver
   inválido: electron-updater lo traga y deja pasar la actualización.
-- macOS se firma ad-hoc (`identity: '-'`) y Windows va sin firmar. El .dmg instala y el .zip es lo
-  que aplica el relevo; los dos se publican.
+- La aplicación de macOS se publica con [Developer ID y el tique grapado](firma-mac-developer-id.md).
+  El DMG instala y el ZIP alimenta el relevo. Windows se publica sin firma.
 - `npm run feeds:estado` lee los manifiestos PUBLICADOS, avisa si al de macOS le falta el mínimo y,
   con `--estricto`, sale 1 si falta publicar, 3 si el feed va por delante del repo y 2 si no se
   pudo comprobar.
@@ -41,4 +41,3 @@ entero: un Mac por debajo del mínimo de Electron acabaría con una app que no a
 - Publicar cada plataforma por su cuenta en la misma release: una «latest» con el canal de una sola
   da un 404 a la otra en cada comprobación.
 - El proveedor `github`: además de lo de `url:`, pasa por la API y su límite de peticiones anónimas.
-- Firmar con Developer ID y notarizar: es de pago; el relevo propio funciona con firma ad-hoc.

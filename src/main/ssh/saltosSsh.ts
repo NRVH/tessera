@@ -84,6 +84,8 @@ export interface OpcionesConfigSaltos {
   plataforma: Plataforma
   /** Tessera contesta (programa de contraseñas); sin él, ningún bastión pregunta (`BatchMode`). */
   conAskpass: boolean
+  /** Bastiones de `tssh` que dependen del agente SSH y no deben preguntar. */
+  sinFrase?: ReadonlySet<string>
   conDialogo: boolean
   rutaHuellas: (id: string) => string
   /** La copia de la clave de un bastión con el método 'clave' (ya comprobado que existe). */
@@ -103,7 +105,7 @@ export function configSaltos(cadena: readonly ConexionSshPersistida[], o: Opcion
       plataforma: o.plataforma,
       rutaHuellas: o.rutaHuellas(s.id),
       rutaClave: o.rutaClave(s.id),
-      conAskpass: o.conAskpass,
+      conAskpass: o.conAskpass && !o.sinFrase?.has(s.id),
       conDialogo: o.conDialogo,
       salto: true,
       ...(i + 1 < cadena.length ? { comandoProxy: o.proxyHacia(i + 1) } : {})

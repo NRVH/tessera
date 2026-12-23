@@ -10,7 +10,7 @@
 const path = require('node:path')
 const { pedir } = require('./tsshPuente.cjs')
 const { ejecutar } = require('./tsshEjecutar.cjs')
-const { entornoDe, estadoDe, nombreMetodo, preparar, terminar } = require('./tsshOrdenes.cjs')
+const { entornoDe, estadoDe, nombreMetodo, preparar, terminar, textoFraseDependiente } = require('./tsshOrdenes.cjs')
 const { plataformaDelProceso } = require('./tsshRutas.cjs')
 const { CODIGOS, ErrorTssh, paraContenedor, paraQuienLlama } = require('./tsshSalida.cjs')
 const { textosTssh } = require('./textosTssh.cjs')
@@ -81,7 +81,7 @@ function textoCredencial(f) {
   const t = textosTssh()
   if (f.secreto === 'no-hace-falta') return f.metodo === 'clave' ? t.claveSinFrase : t.clavesDelSistema
   if (f.secreto === 'guardado') return f.metodo === 'clave' ? t.fraseGuardada : t.contrasenaGuardada
-  return f.secreto === 'ilegible' ? t.guardadaIlegible : t.noGuardada
+  return textoFraseDependiente(f) ?? (f.secreto === 'ilegible' ? t.guardadaIlegible : t.noGuardada)
 }
 
 /** La prueba real de una conexión lista: `exit 0` en modo agente, sin enseñar lo que dice ssh. */

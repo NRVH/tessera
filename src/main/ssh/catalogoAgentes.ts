@@ -74,7 +74,7 @@ export function fraseExcluidas(n: number): string | null {
 
 /** Las reglas de un agente con las conexiones SSH, las mismas en el aviso de arranque y en el `CLAUDE.md`. */
 export const REGLAS_SSH: readonly string[] = [
-  'No pidas ni escribas contraseñas, frases de clave ni claves: `tssh` las resuelve. Si una conexión no tiene la suya guardada, díselo al usuario en vez de pedírsela.',
+  'No pidas ni escribas contraseñas, frases de clave ni claves: `tssh` las resuelve. Si a una conexión le falta la contraseña guardada, díselo al usuario en vez de pedírsela; si es la frase de una clave, prueba antes: puede entrar por el agente SSH del equipo.',
   'Sin la huella confirmada no conectes: el usuario tiene que conectarse una vez desde la terminal de Tessera, porque solo usas equipos cuya huella ya aceptó una persona. La comprueba `tssh` en cada conexión: si `tssh ls` la da por lista, ya la aceptó, aunque al arrancar no lo estuviera; no se la vuelvas a pedir.',
   'Antes de cambiar la configuración de un equipo (reiniciar servicios, editar archivos del sistema, tocar la red o el cortafuegos) explica qué vas a hacer y por qué, y espera a que el usuario lo confirme. Mirar y diagnosticar no necesita permiso.'
 ]
@@ -84,6 +84,12 @@ export function estadoSecreto(c: Pick<SshConexion, 'metodo' | 'clave' | 'tieneSe
   if (!pideSecretoSsh(c)) return 'no-hace-falta'
   if (!c.tieneSecreto) return 'falta'
   return c.secretoIlegible === true ? 'ilegible' : 'guardado'
+}
+
+/** Si la frase de la clave no se puede dar, la autenticación depende del agente SSH del equipo. */
+export function fraseSinSecreto(c: SshConexion): 'falta' | 'ilegible' | null {
+  const estado = estadoSecreto(c)
+  return c.metodo === 'clave' && (estado === 'falta' || estado === 'ilegible') ? estado : null
 }
 
 /** La fila de `tssh ls` (y de `--json`). */
@@ -103,9 +109,22 @@ export function filaTssh(c: SshConexion, grupos: ReadonlyMap<string, string>): F
 /** Lo primero que impide usarla desde un agente, o `null` si está lista. La huella va antes: sin ella no se llega a pedir nada. */
 export function motivoNoLista(c: SshConexion): MotivoNoLista | null {
   if (c.huellaServidor.length === 0) return 'huella'
+  if (fraseSinSecreto(c) !== null) return null
   const secreto = estadoSecreto(c)
   if (secreto === 'falta') return 'secreto-falta'
   return secreto === 'ilegible' ? 'secreto-ilegible' : null
+}
+
+/** El sufijo de estado que comparten el aviso de arranque y las instrucciones de la terminal. */
+export function avisoDeConexion(c: SshConexion): string {
+  const motivo = motivoNoLista(c)
+  if (motivo === 'huella') return ', huella sin confirmar'
+  if (motivo === 'secreto-falta') return ', sin la contraseña guardada'
+  if (motivo === 'secreto-ilegible') return ', con la contraseña ilegible en este equipo'
+  const frase = fraseSinSecreto(c)
+  if (frase === null) return ''
+  const estado = frase === 'falta' ? 'sin la frase de la clave guardada' : 'con la frase de la clave ilegible en este equipo'
+  return `, ${estado}: entra solo si el agente SSH del equipo tiene la clave`
 }
 
 /** Resultado de buscar un alias entre las disponibles. */

@@ -358,6 +358,28 @@ function valores(): void {
     ''
   )
   check('nombreApp: quién y con qué conexión, cortado a 128', ms.nombreApp({ usuarioWindows: 'ana' }, { alias: 'v' }) === 'Tessera/tdb ana@v' && ms.nombreApp({}, { alias: 'x'.repeat(300) }).length === 128, '')
+
+  // Las columnas de los índices llegan como filas planas (sin FOR XML PATH) y se juntan aquí.
+  const plana = (ID: number, INDICE: string, COLUMNA: string | null, SENTIDO: string, extra: Record<string, string> = {}) =>
+    ({ ID, INDICE, COLUMNA, SENTIDO, UNICO: '', ORIGEN: 'CREATE INDEX', PARCIAL: '', ...extra })
+  const agrupados = cargarModulo('./catalogoSqlserver.cjs').agruparIndices([
+    plana(3, 'ix_b', 'z', ' DESC'),
+    plana(3, 'ix_b', 'y', ''),
+    plana(2, 'PK_a', 'id', '', { UNICO: 'sí', ORIGEN: 'PRIMARY KEY (CLUSTERED)' }),
+    plana(5, 'ccx', null, '', { ORIGEN: 'CREATE INDEX (COLUMNSTORE)' }),
+    plana(4, 'ux', 'con espacio', '', { UNICO: 'sí', PARCIAL: 'sí' })
+  ])
+  check(
+    'índices: una fila por índice en el orden de llegada, columnas unidas por ", " con su DESC, y sin columnas clave, null',
+    j(agrupados) ===
+      j([
+        { INDICE: 'ix_b', COLUMNAS: 'z DESC, y', UNICO: '', ORIGEN: 'CREATE INDEX', PARCIAL: '' },
+        { INDICE: 'PK_a', COLUMNAS: 'id', UNICO: 'sí', ORIGEN: 'PRIMARY KEY (CLUSTERED)', PARCIAL: '' },
+        { INDICE: 'ccx', COLUMNAS: null, UNICO: '', ORIGEN: 'CREATE INDEX (COLUMNSTORE)', PARCIAL: '' },
+        { INDICE: 'ux', COLUMNAS: 'con espacio', UNICO: 'sí', ORIGEN: 'CREATE INDEX', PARCIAL: 'sí' }
+      ]),
+    j(agrupados)
+  )
 }
 
 // --- (B) Contra el servidor ------------------------------------------------------------------

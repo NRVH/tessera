@@ -29,6 +29,7 @@ const es: Articulo = {
           lista: [
             '**Entorno**: **Desarrollo** añade una marca verde, **Pruebas** una marca ámbar y **Producción** una marca roja, además de [pedir confirmación](bases-de-datos/produccion) antes de cada escritura. **Sin entorno** no añade ninguna marca ni confirmación.',
             '**Solo lectura para los agentes (recomendado)**: impide que los agentes escriban en esta conexión mediante [tdb](glosario/tdb). No limita lo que usted hace en la vista de bases de datos. La única garantía completa es que los agentes usen además un usuario de base de datos con permisos de lectura únicamente.',
+            '**Autenticación**, en SQL Server: el usuario y la contraseña del servidor, una cuenta de dominio o **Microsoft Entra (entidad de servicio)**. Con esta última, indique el **Id. de aplicación (cliente)** y el **Secreto de cliente**; la conexión siempre se cifra y comprueba el certificado del servidor.',
             '**Túnel SSH**: conecta con la base a través de una de las [conexiones SSH](ssh) del perfil, también con un bastión (un servidor intermedio). Indique el host y el puerto de la base tal como los ve el servidor SSH. Esa conexión SSH debe tener la [huella](glosario/huella) aceptada y la contraseña o la clave guardada. SQLite no usa túnel; tampoco lo admiten MongoDB con DNS SRV o con varios servidores, SQL Server con una instancia con nombre ni Redis con Sentinel o Cluster.'
           ]
         },
@@ -130,6 +131,7 @@ const en: Articulo = {
           lista: [
             '**Environment**: **Development** adds a green label, **Testing** an amber label, and **Production** a red label; Production also [asks for confirmation](bases-de-datos/produccion) before every write. **No environment** adds no label or confirmation.',
             '**Read-only for agents (recommended)**: prevents the agents from writing to this connection through [tdb](glosario/tdb). It does not restrict what you do in the databases view. The only complete guarantee is to also give the agents a database user with read-only permissions.',
+            '**Authentication**, on SQL Server: the server user and password, a domain account, or **Microsoft Entra (service principal)**. For the last one, enter the **Application (client) ID** and the **Client secret**; the connection is always encrypted and checks the server certificate.',
             '**SSH tunnel**: connects to the database through one of the profile’s [SSH connections](ssh), including through a bastion (an intermediate server). Enter the database host and port as the SSH server sees them. That SSH connection must have its [fingerprint](glosario/huella) accepted and its password or key saved. SQLite does not use a tunnel; tunnels are also not available for MongoDB with DNS SRV or several servers, SQL Server with a named instance, or Redis with Sentinel or Cluster.'
           ]
         },

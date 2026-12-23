@@ -22,11 +22,21 @@ function nombreMetodo(metodo) {
   return textosTssh().metodos[metodo] || metodo
 }
 
-/** Si una conexión está lista para usarse, y si no, por qué. */
+/** El estado de una frase que Tessera no puede dar, compartido por ls y doctor. */
+function textoFraseDependiente(f) {
+  if (f.metodo !== 'clave') return null
+  const t = textosTssh()
+  if (f.secreto === 'falta') return t.sinFraseGuardada
+  return f.secreto === 'ilegible' ? t.fraseIlegibleAqui : null
+}
+
+/** Qué necesita una conexión para usarse. */
 function estadoDe(f) {
   const t = textosTssh()
   if (!f.huellaConfirmada) return t.huellaSinConfirmar
-  if (f.secreto === 'falta') return f.metodo === 'clave' ? t.sinFraseGuardada : t.sinContrasenaGuardada
+  const frase = textoFraseDependiente(f)
+  if (frase !== null) return frase
+  if (f.secreto === 'falta') return t.sinContrasenaGuardada
   if (f.secreto === 'ilegible') return t.secretoIlegibleAqui
   return t.lista
 }
@@ -196,7 +206,7 @@ function carpetasDeLaLinea(prep, extra = [], plataforma = plataformaDelProceso()
 }
 
 /** `tssh run`: la orden en el equipo, con su salida en vivo y su código. */
-async function cmdRun(a) {
+async function cmdEjecutar(a) {
   let prep
   try {
     prep = await preparar({ alias: a.alias, uso: 'run', entrada: a.entrada })
@@ -226,4 +236,4 @@ async function cmdCp(a) {
   return concluir(prep, 'cp', res, null)
 }
 
-module.exports = { cmdLs, cmdRun, cmdCp, preparar, terminar, entornoDe, estadoDe, nombreMetodo, carpetasDeLaLinea }
+module.exports = { cmdLs, cmdRun: cmdEjecutar, cmdCp, preparar, terminar, entornoDe, estadoDe, nombreMetodo, carpetasDeLaLinea, textoFraseDependiente }

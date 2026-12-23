@@ -199,6 +199,130 @@ function filasDe(r: DbResultadoSentencia | undefined): unknown[][] {
   return r && r.tipo === 'filas' ? (JSON.parse(r.pagina.filasJson) as unknown[][]) : []
 }
 
+interface SesionTrabajador {
+  conexion?: unknown
+  dmv?: boolean
+  edicion?: number | null
+}
+interface Trabajador {
+  abrir(con: unknown, secreto: string, ctx: unknown, op: unknown, g: unknown): Promise<{ sesion: unknown }>
+  ejecutar(s: unknown, sql: string, binds: unknown, op: Record<string, unknown>): Promise<Record<string, unknown>>
+  tx(s: unknown, a: string): Promise<{ tx: string }>
+  cancelar(s: unknown): Promise<{ cancelada: boolean }>
+  cerrar(s: unknown): Promise<void>
+}
+interface SesionTdb {
+  conexion: { tds: unknown }
+  cerrar(): Promise<void>
+}
+type EjecutarTdb = (tds: unknown, sql: string, o: Record<string, unknown>) => Promise<{ conjuntos: Array<{ filas: Array<Record<string, unknown>> }>; error: unknown }>
+
+/** Lo que manda cada conexión de tedious, en orden (lotes y RPC): para ver qué va antes de qué. */
+function espiarEnvios(): { enviados: Array<{ conexion: unknown; sql: string }>; quitar: () => void } {
+  const proto = (cargarModulo('tedious') as { Connection: { prototype: Record<string, (...a: unknown[]) => unknown> } }).Connection.prototype
+  const originales = { execSqlBatch: proto.execSqlBatch, execSql: proto.execSql }
+  const enviados: Array<{ conexion: unknown; sql: string }> = []
+  for (const metodo of ['execSqlBatch', 'execSql'] as const) {
+    const original = originales[metodo]
+    proto[metodo] = function (this: unknown, ...args: unknown[]) {
+      enviados.push({ conexion: this, sql: String((args[0] as { sqlTextOrProcedure?: unknown }).sqlTextOrProcedure) })
+      return original.apply(this, args)
+    }
+  }
+  return { enviados, quitar: () => Object.assign(proto, originales) }
+}
+
+const LEER_XACT_ABORT = 'SELECT @@OPTIONS & 16384'
+const dormir = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * XACT_ABORT apagado en toda sesión (cada propósito del explorador y `tdb`) aunque el servidor lo
+ * traiga encendido (`user options`), mandado en su lote antes de la primera sentencia; Stop en
+ * Manual no revierte; y en la edición analítica (simulada cambiando `SQL_EDICION`) no se manda ni
+ * se sondea la transacción por sus vistas.
+ */
+async function probarXactAbort(admin: ConexionTedious, w: Trabajador, conBase: Record<string, unknown>): Promise<void> {
+  hr('(15) XACT_ABORT apagado aunque el servidor lo traiga encendido')
+  if (!SA) return
+  const secreto = SA.secreto
+  const tdb = cargarModulo('../../../tdb/sqlserver.cjs') as { abrir(con: unknown, secreto: string, ctx: unknown): Promise<SesionTdb> }
+  const ejecutarTdb = (cargarModulo('../../../tdb/peticionSqlserver.cjs') as { ejecutar: EjecutarTdb }).ejecutar
+  const modulo = comun as unknown as Record<string, unknown>
+  const edicionOriginal = modulo.SQL_EDICION
+  const previa = Number((await lote(admin, "SELECT CAST(value_in_use AS int) FROM sys.configurations WHERE name = 'user options'"))[0]?.[0] ?? 0)
+  await lote(admin, "EXEC sp_configure 'user options', 16384; RECONFIGURE")
+  const espia = espiarEnvios()
+  const de = (conexion: unknown): string[] => espia.enviados.filter((e) => e.conexion === conexion).map((e) => e.sql)
+  const U = { proposito: 'usuario', maxFilas: 5, txManual: false }
+  try {
+    const propositos: Array<[string, Record<string, unknown>]> = [
+      ['meta', { rol: 'meta' }],
+      ['consola', { rol: 'consola', autoCommit: false }],
+      ['datos', { rol: 'datos' }],
+      ['exportar', { rol: 'datos', accion: 'exportar' }]
+    ]
+    for (const [nombre, op] of propositos) {
+      const { sesion } = await w.abrir(conBase, secreto, { usuarioWindows: 'prueba' }, { timeoutMs: 0, ...op }, {})
+      const r = await w.ejecutar(sesion, LEER_XACT_ABORT, undefined, U)
+      const propios = de((sesion as SesionTrabajador).conexion)
+      const iXact = propios.indexOf('SET XACT_ABORT OFF')
+      const iUsuario = propios.findIndex((s) => s.includes(LEER_XACT_ABORT))
+      check(
+        `${nombre}: XACT_ABORT apagado (@@OPTIONS & 16384 = 0), con SET XACT_ABORT OFF en su lote antes de la sentencia`,
+        r.filasJson === '[["0"]]' && iXact >= 0 && iXact < iUsuario,
+        j({ filas: r.filasJson, propios })
+      )
+      await w.cerrar(sesion)
+    }
+    const st = await tdb.abrir({ ...conBase, readonly: true }, secreto, { usuarioWindows: 'prueba' })
+    const rt = await ejecutarTdb(st.conexion.tds, `${LEER_XACT_ABORT} AS X`, { lote: true })
+    const propiosTdb = de(st.conexion.tds)
+    check(
+      'tdb: XACT_ABORT apagado, con SET XACT_ABORT OFF antes de la sentencia del agente',
+      rt.conjuntos[0]?.filas[0]?.X === 0 && propiosTdb.indexOf('SET XACT_ABORT OFF') >= 0 && propiosTdb.indexOf('SET XACT_ABORT OFF') < propiosTdb.length - 1,
+      j({ filas: rt.conjuntos[0]?.filas, propiosTdb })
+    )
+    await st.cerrar()
+
+    // Stop en Manual: lo que protegía el XACT_ABORT apagado (con él, el attention revierte).
+    const { sesion: sp } = await w.abrir(conBase, secreto, { usuarioWindows: 'prueba' }, { rol: 'consola', timeoutMs: 0, autoCommit: false }, {})
+    await w.ejecutar(sp, 'UPDATE dbo.sin_nada SET b = 321 WHERE a = 1', undefined, { ...U, txManual: true })
+    const larga = w.ejecutar(sp, "WAITFOR DELAY '00:00:30'", undefined, { ...U, txManual: true }).catch((e: unknown) => e)
+    await dormir(700)
+    const corte = await w.cancelar(sp)
+    await larga
+    const estado = await w.tx(sp, 'estado')
+    const cuenta = await w.ejecutar(sp, 'SELECT @@TRANCOUNT', undefined, { proposito: 'catalogo', maxFilas: 1, txManual: true, sinBegin: true })
+    check(
+      'Stop en Manual con el servidor en XACT_ABORT ON: la transacción sigue pendiente',
+      corte.cancelada && estado.tx === 'pendiente' && cuenta.filasJson === '[["1"]]',
+      j({ corte, estado, cuenta: cuenta.filasJson })
+    )
+    await w.tx(sp, 'rollback')
+    await w.cerrar(sp)
+
+    // La edición analítica, simulada: el servidor responde 11 a la lectura de la edición.
+    modulo.SQL_EDICION = '11'
+    const { sesion: sa } = await w.abrir(conBase, secreto, { usuarioWindows: 'prueba' }, { rol: 'consola', timeoutMs: 0 }, {})
+    const ra = await w.ejecutar(sa, LEER_XACT_ABORT, undefined, U)
+    const s11 = sa as SesionTrabajador
+    check(
+      'edición 11: no se manda SET XACT_ABORT (queda el del servidor) ni se sondea la transacción por sus vistas',
+      ra.filasJson === '[["16384"]]' && !de(s11.conexion).some((s) => /XACT_ABORT/i.test(s)) && s11.dmv === false && s11.edicion === 11,
+      j({ filas: ra.filasJson, dmv: s11.dmv, edicion: s11.edicion, propios: de(s11.conexion) })
+    )
+    await w.cerrar(sa)
+    const st11 = await tdb.abrir({ ...conBase, readonly: true }, secreto, { usuarioWindows: 'prueba' })
+    const rt11 = await ejecutarTdb(st11.conexion.tds, `${LEER_XACT_ABORT} AS X`, { lote: true })
+    check('edición 11 en tdb: tampoco', rt11.conjuntos[0]?.filas[0]?.X === 16384 && !de(st11.conexion.tds).some((s) => /XACT_ABORT/i.test(s)), j(de(st11.conexion.tds)))
+    await st11.cerrar()
+  } finally {
+    modulo.SQL_EDICION = edicionOriginal
+    espia.quitar()
+    await lote(admin, `EXEC sp_configure 'user options', ${previa}; RECONFIGURE`)
+  }
+}
+
 async function main(): Promise<void> {
   // --- Requisitos -------------------------------------------------------------
   if (!SA) saltar('falta TESSERA_TEST_MSSQL_SA (el contenedor pruebas-mssql: `bash correr-mssql.sh …`).')
@@ -852,6 +976,7 @@ async function main(): Promise<void> {
       abrir(con: unknown, secreto: string, ctx: unknown, op: unknown, g: unknown): Promise<{ sesion: unknown; respuesta: { version: string; esquema: string | null } }>
       ejecutar(s: unknown, sql: string, binds: unknown, op: Record<string, unknown>): Promise<Record<string, unknown>>
       tx(s: unknown, a: string): Promise<{ tx: string; avisos?: string[] }>
+      cancelar(s: unknown): Promise<{ cancelada: boolean }>
       cerrar(s: unknown): Promise<void>
     }
     const conW = { id: 'w', alias: 'W', motor: 'sqlserver', host: SA.host, port: SA.port, database: BASE, user: SA.user, readonly: false, tls }
@@ -894,6 +1019,8 @@ async function main(): Promise<void> {
     const bin = await w.ejecutar(sw, 'SELECT COUNT(*) FROM dbo.cliente WHERE foto = @p1', [{ sqlite: 'blob', valor: '0A0BFF' }], U({ txManual: false }))
     check('una clave binaria viaja como varbinary (sin conversión implícita desde nvarchar)', bin.filasJson === '[["1"]]', String(bin.filasJson))
     await w.cerrar(sw)
+
+    await probarXactAbort(admin, w, conW)
 
     hr('(13) Secreto y cierre')
     check('la clave no aparece en el log', !logs.some((l) => l.includes(SA.secreto)), `${logs.length} líneas`)

@@ -13,6 +13,7 @@ const comun = require('./sqlserverComun.cjs')
 const guardia = require('./guardiaSqlserver.cjs')
 const peticion = require('./peticionSqlserver.cjs')
 const catalogo = require('./catalogoSqlserver.cjs')
+const { textosTdb } = require('./textosTdb.cjs')
 
 const { guardiaSoloLectura, mensajeGuardia, envolverSoloLectura, dividirLotes } = guardia
 const { ejecutar, errorTdb, revertirSiAbierta, TOPE_PETICION_MS } = peticion
@@ -24,9 +25,18 @@ function nombreApp(ctx, con) {
   return `Tessera/tdb ${quien}@${con.alias}`.slice(0, 128)
 }
 
+/** Lo que `tdb test` pinta entre paréntesis: el driver y, si no es un login del servidor, con qué se autentica. */
+function modoDe(con) {
+  const a = comun.esAutenticacion(con.autenticacion) ? con.autenticacion : 'sql'
+  if (a === 'ntlm') return 'nativo, cuenta de dominio (NTLM)'
+  if (a === 'entraPrincipal') return textosTdb().entra.modoTdb
+  return 'nativo'
+}
+
 /**
  * Conecta y manda `sqlInicioSesion('cli')` (`SET LOCK_TIMEOUT`: un agente no se queda colgado
- * detrás de una transacción sin confirmar; vence con el 1222). Cada petición lleva además un
+ * detrás de una transacción sin confirmar; vence con el 1222) y, según la edición del motor,
+ * `sqlTrasAbrir` (`SET XACT_ABORT OFF`), antes de ninguna sentencia del agente. Cada petición lleva además un
  * tope de 60 s, el mismo `statement_timeout` que `postgres.cjs`. Devuelve la sesión de `tdb`:
  * `{ conexion, modo, driverId, cerrar }` con `conexion` = `{ tds, con, soloLectura }`.
  */
@@ -51,18 +61,21 @@ async function abrir(con, secreto, ctx) {
   // de la petición en curso lo dice su callback.
   tds.on('error', () => {})
   const c = { tds, con, soloLectura: con.readonly !== false, resueltos: new Map() }
+  // El inicio y la edición en un viaje; lo que depende de la edición, en su propio lote.
   const inicio = comun.sqlInicioSesion('cli')
-  if (inicio) {
-    const r = await ejecutar(tds, inicio, { lote: true })
-    if (r.error) {
-      await comun.cerrar(tds)
-      throw errorTdb(r.error, con)
-    }
+  const r = await ejecutar(tds, `${inicio ? `${inicio}; ` : ''}SELECT ${comun.SQL_EDICION} AS EDICION`, { lote: true })
+  const fila = r.conjuntos[r.conjuntos.length - 1]?.filas[0]
+  const tras = r.error ? '' : comun.sqlTrasAbrir(fila ? fila.EDICION : null)
+  const r2 = tras ? await ejecutar(tds, tras, { lote: true }) : null
+  const error = r.error || (r2 && r2.error)
+  if (error) {
+    await comun.cerrar(tds)
+    throw errorTdb(error, con)
   }
   return {
     conexion: c,
-    // `tdb test` lo pinta entre paréntesis, como el 'nativo'/'thick' de los otros motores.
-    modo: comun.esAutenticacion(con.autenticacion) && comun.pideDominio(con.autenticacion) ? 'nativo, cuenta de dominio (NTLM)' : 'nativo',
+    // Como el 'nativo'/'thick' de los otros motores.
+    modo: modoDe(con),
     driverId: null,
     cerrar: async () => {
       await comun.cerrar(tds)

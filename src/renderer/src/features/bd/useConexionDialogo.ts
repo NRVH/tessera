@@ -9,7 +9,7 @@ import { useRef } from 'react'
 import type { ConexionBd, DriverRequerido, EstadoDriver } from '../../../../shared/db-ipc'
 import { nombresSistema } from '../../../../shared/nombresSistema'
 import { descriptor as descriptorMotor, pideUsuarioYClave } from '../../../../shared/motores/index'
-import { hayCambios, type BorradorConexion } from './borradorConexion'
+import { hayCambios, sirveSecretoGuardado, type BorradorConexion } from './borradorConexion'
 import {
   camposAMarcar,
   descriptorDe,
@@ -71,6 +71,8 @@ export interface VistaConexion {
   conCredenciales: boolean
   /** «opcional» en usuario y contraseña con un motor que no los exige. */
   pistaCredencial: string | undefined
+  /** ¿Vale todavía la contraseña guardada con la autenticación elegida? (`sirveSecretoGuardado`). */
+  secretoGuardado: boolean
   /** Lista de campos del FORMULARIO: la base de autenticación no es de la conexión, aunque nunca se marque. */
   marcados: readonly (CampoConexion | DefCampo['campo'])[]
   verClientes: boolean
@@ -94,9 +96,12 @@ function atarAcciones(c: acciones.ContextoAcciones): AccionesConexion {
   }
 }
 
+/** El aviso de la contraseña de una edición sin una nueva escrita; con otra clase de secreto, la guardada no cuenta. */
 function avisoDeContrasena(e: EstadoFormularioConexion): string | null {
+  if (!e.guardada || e.borrador.id === undefined || (e.borrador.password ?? '')) return null
   const almacen = nombresSistema(window.tessera.plataforma).almacenSecretos
-  return e.guardada && e.borrador.id !== undefined && !(e.borrador.password ?? '') ? avisoSecreto(e.guardada, almacen) : null
+  const guardada = sirveSecretoGuardado(e.borrador, e.original) ? e.guardada : { ...e.guardada, tieneSecreto: false, secretoIlegible: false }
+  return avisoSecreto(guardada, almacen)
 }
 
 /** El estado, los efectos y las acciones del diálogo de conexión; el orden de declaración fija el de los efectos. */
@@ -128,6 +133,7 @@ export function useConexionDialogo(p: OpcionesConexionDialogo): VistaConexion {
     e, d, camposRef, botonUriRef, cambios, descriptor, a, verClientes, paqueteDriverRequerido,
     conCredenciales: pideUsuarioYClave(descriptorMotor(e.borrador.motor)),
     pistaCredencial: placeholderCredencial(e.borrador.motor),
+    secretoGuardado: sirveSecretoGuardado(e.borrador, e.original),
     marcados: e.marcarInvalidos ? camposAMarcar(e.borrador) : [],
     verRequiere: d.requiere !== null && requiereAplica(e.borrador.motor, d.requiere.packId, d.drivers),
     avisoContrasena: avisoDeContrasena(e)

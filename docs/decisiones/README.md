@@ -34,9 +34,8 @@ alfabético.
 - [actualizacion/marcador-y-prevuelos.md](actualizacion/marcador-y-prevuelos.md) — el marcador en
   `userData` es la memoria del ciclo: se sella síncrono tras los pre-vuelos, justo antes de ceder el
   control, y agota dos intentos.
-- [actualizacion/relevo-de-macos.md](actualizacion/relevo-de-macos.md) — en macOS la aplica un
-  guion `sh` propio, porque Squirrel.Mac no puede con una firma ad-hoc, y el zip se baja y verifica
-  aquí.
+- [actualizacion/relevo-de-macos.md](actualizacion/relevo-de-macos.md) — el guion de macOS verifica el
+  ZIP y exige Developer ID del mismo equipo cuando corresponde, antes de sustituir la app.
 - [actualizacion/relevo-de-windows.md](actualizacion/relevo-de-windows.md) — en Windows la aplica
   un relevo: una copia de la app fuera de la carpeta de instalación que supervisa al instalador y
   cuenta cómo acabó.
@@ -556,12 +555,12 @@ alfabético.
 
 ### despliegue
 
-- [despliegue/firma-mac-certificado-propio.md](despliegue/firma-mac-certificado-propio.md) — en
-  macOS la app se firma con un certificado propio de Tessera, el mismo en todas las versiones, para
-  que el sistema no la trate como otra al actualizar.
+- [despliegue/firma-mac-developer-id.md](despliegue/firma-mac-developer-id.md) — la aplicación publicada
+  de macOS lleva Developer ID, runtime endurecido y tique de notarización grapado. Sustituye a la
+  [firma con certificado propio](despliegue/firma-mac-certificado-propio.md).
 - [despliegue/releases-de-github.md](despliegue/releases-de-github.md) — el feed es `generic`
   contra las Releases de GitHub, Actions publica al empujar la etiqueta y la release es borrador
-  hasta tener las dos plataformas, y el mínimo de macOS viaja en Darwin.
+  hasta tener las tres plataformas, y el mínimo de macOS viaja en Darwin.
 - [despliegue/sandbox-de-chromium-en-linux.md](despliegue/sandbox-de-chromium-en-linux.md) — en
   Linux un lanzador quita el sandbox de Chromium solo donde no puede arrancar.
 

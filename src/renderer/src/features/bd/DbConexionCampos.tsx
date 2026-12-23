@@ -7,9 +7,9 @@
 // =============================================================================
 
 import { Fragment } from 'react'
-import type { DbMotor } from '../../../../shared/db-ipc'
+import type { DbAutenticacion, DbMotor } from '../../../../shared/db-ipc'
 import { esAutenticacion } from '../../../../shared/motores/index'
-import { conSrv, type BorradorConexion } from './borradorConexion'
+import { conAutenticacion, conSrv, type BorradorConexion } from './borradorConexion'
 import {
   avisoDeCampo,
   campoDeshabilitado,
@@ -39,6 +39,8 @@ interface PropsCampo {
   onEditar: (parcial: Partial<BorradorConexion>) => void
   /** El SRV: no es un `editar` a secas, arrastra el cifrado y el puerto (`conSrv`). */
   onSrv: (srv: boolean) => void
+  /** La autenticación: tampoco, puede fijar el cifrado (`conAutenticacion`). */
+  onAutenticacion: (autenticacion: DbAutenticacion) => void
 }
 
 type DefDe<T extends DefCampo['tipo']> = Extract<DefCampo, { tipo: T }>
@@ -59,15 +61,18 @@ function casillaSrv(def: DefDe<'casilla'>, p: PropsCampo): React.JSX.Element {
 
 /**
  * Los dos interruptores de `DbTls`. Sin <label> de campo alrededor (cada fila lleva ya
- * el suyo) ni `.dbc-campo`, cuyas reglas de input deformarían los controles.
+ * el suyo) ni `.dbc-campo`, cuyas reglas de input deformarían los controles. Apagados
+ * cuando la autenticación fija el cifrado.
  */
 function casillasCifrado(def: DefDe<'cifrado'>, p: PropsCampo): React.JSX.Element {
   const { borrador, onEditar } = p
+  const fijado = campoDeshabilitado(def.campo, borrador)
   return (
     <div className={`dbc-cifrado ${CLASE_ANCHO[def.ancho]}`} data-campo={def.campo}>
       <FilaInterruptor
         etiqueta={def.etiqueta}
         activo={borrador.tls.cifrar}
+        deshabilitado={fijado}
         onCambio={() => onEditar({ tls: { ...borrador.tls, cifrar: !borrador.tls.cifrar } })}
       />
       {def.etiquetaConfiar !== null && (
@@ -75,6 +80,7 @@ function casillasCifrado(def: DefDe<'cifrado'>, p: PropsCampo): React.JSX.Elemen
           etiqueta={def.etiquetaConfiar}
           data-casilla="confiarCertificado"
           activo={borrador.tls.confiarCertificado}
+          deshabilitado={fijado}
           onCambio={() => onEditar({ tls: { ...borrador.tls, confiarCertificado: !borrador.tls.confiarCertificado } })}
         />
       )}
@@ -90,7 +96,7 @@ function selectorAutenticacion(def: DefDe<'eleccion'>, p: PropsCampo): React.JSX
       value={p.borrador.autenticacion}
       onChange={(e) => {
         const v = e.target.value
-        if (esAutenticacion(v)) p.onEditar({ autenticacion: v })
+        if (esAutenticacion(v)) p.onAutenticacion(v)
       }}
     >
       {def.opciones.map((o) => (
@@ -215,6 +221,7 @@ export function FilasDelFormulario({
                   onPuerto={(puerto) => onEditar({ port: puerto })}
                   onEditar={onEditar}
                   onSrv={(srv) => setBorrador((b) => conSrv(b, srv))}
+                  onAutenticacion={(a) => setBorrador((b) => conAutenticacion(b, a))}
                 />
               ))}
           </div>

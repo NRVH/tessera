@@ -56,6 +56,11 @@ node-pty. Cerrar una terminal tecleaba `^C` y `exit`, que en una sesión remota 
   lanzado en el equipo remoto escribe el mismo aviso con el suyo, y culpar a la conexión llevaría a olvidar una
   huella buena. Para un agente, la única negativa propia sin ruta («No … host key is known», en estricto, cuando
   el servidor ya no ofrece el tipo de clave guardado) sale sin motivo y el agente lee el aviso de ssh tal cual. Con un bastión, a su aviso le sigue el cierre del `ssh` exterior; ese cierre no tapa la huella.
+  Tampoco su rechazo de las credenciales: cuenta como autenticación si al `usuario@host: Permission denied (…)`
+  solo le sigue la caída del `ProxyCommand` (`Connection closed by UNKNOWN port 65535`, una vez por salto); un
+  rechazo anterior seguido de cualquier otra cosa sigue siendo un corte. Con ese `usuario@host` y esa caída, `tssh`
+  sabe si rechazó el destino o un bastión antes de culpar a una clave sin frase, y «Probar» no da por alcanzado un
+  destino al que no llegó.
   El renderer solo trata como fallo de ssh el 255 o una salida con motivo: un -1 de Windows sin motivo dice «La
   sesión terminó», porque también es como llega un `exit` normal cuyo código perdió ConPTY. El corte real se
   reconoce aquí, por su texto, y llega con motivo.

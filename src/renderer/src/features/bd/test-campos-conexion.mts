@@ -46,6 +46,7 @@ import {
   campoVisible,
   etiquetaConfiarCertificado,
   etiquetaSoloLectura,
+  etiquetasCredenciales,
   tituloSoloLecturaAgentes,
   placeholderCredencial,
   proponeConfiarCertificado
@@ -687,9 +688,33 @@ hr('(12) SQL Server: sus campos, lo que se marca y la paridad con validarOpciona
   const eleccion = d.filas[2][0]
   const opciones = eleccion.tipo === 'eleccion' ? eleccion.opciones : []
   check(
-    'autenticación: usuario de SQL Server y cuenta de dominio (NTLM), en ese orden',
-    j(opciones.map((o) => o.valor)) === j(['sql', 'ntlm']) && opciones.every((o) => !/windows/i.test(o.etiqueta)),
+    'autenticación: usuario de SQL Server, cuenta de dominio (NTLM) y entidad de servicio de Microsoft Entra, en ese orden',
+    j(opciones.map((o) => o.valor)) === j(['sql', 'ntlm', 'entraPrincipal']) &&
+      opciones.every((o) => !/windows/i.test(o.etiqueta)) &&
+      opciones[2]?.etiqueta === 'Microsoft Entra (entidad de servicio)',
     j(opciones)
+  )
+  // Con la entidad de servicio, el usuario y la contraseña se llaman como en Entra; con las demás, como siempre.
+  check(
+    'credenciales con Entra: id. de la aplicación y secreto de cliente',
+    j(etiquetasCredenciales('sqlserver', 'entraPrincipal')) === j({ usuario: 'Id. de aplicación (cliente)', contrasena: 'Secreto de cliente' }),
+    j(etiquetasCredenciales('sqlserver', 'entraPrincipal'))
+  )
+  check(
+    'credenciales con sql y ntlm, o en un motor sin autenticación que elegir: usuario y contraseña',
+    j(etiquetasCredenciales('sqlserver', 'sql')) === j({ usuario: 'Usuario', contrasena: 'Contraseña' }) &&
+      j(etiquetasCredenciales('sqlserver', 'ntlm')) === j(etiquetasCredenciales('sqlserver', 'sql')) &&
+      j(etiquetasCredenciales('postgres', 'entraPrincipal')) === j(etiquetasCredenciales('sqlserver', 'sql')),
+    j(etiquetasCredenciales('postgres', 'entraPrincipal'))
+  )
+  check('dominio: oculto con Entra', !campoVisible('dominio', { autenticacion: 'entraPrincipal' }), 'oculto')
+  check(
+    'cifrado apagado con Entra en SQL Server, encendido con las demás y en un motor sin autenticación',
+    campoDeshabilitado('tls', { motor: 'sqlserver', autenticacion: 'entraPrincipal' }) &&
+      !campoDeshabilitado('tls', { motor: 'sqlserver', autenticacion: 'sql' }) &&
+      !campoDeshabilitado('tls', { motor: 'sqlserver', autenticacion: 'ntlm' }) &&
+      !campoDeshabilitado('tls', { motor: 'postgres', autenticacion: 'entraPrincipal' }),
+    'ok'
   )
   // Las ayudas: la de la instancia bajo su fila, la del cifrado bajo la suya.
   check('bajo la fila de la instancia, su ayuda (el puerto no se usa)', ayudasTrasFila('sqlserver', 1).some((a) => a.includes('SQL Browser') && a.includes('puerto')), j(ayudasTrasFila('sqlserver', 1)))
@@ -748,7 +773,7 @@ hr('(12) SQL Server: sus campos, lo que se marca y la paridad con validarOpciona
   // no marca ninguno de ellos.
   let casos = 0
   const desacuerdos: string[] = []
-  for (const autenticacion of ['sql', 'ntlm', undefined] as const)
+  for (const autenticacion of ['sql', 'ntlm', 'entraPrincipal', undefined] as const)
     for (const dominio of ['', ' ', 'EMPRESA', undefined])
       for (const instancia of ['', 'SQLEXPRESS', 'srv\\X', 'X:1433', 'a/b', undefined]) {
         casos++

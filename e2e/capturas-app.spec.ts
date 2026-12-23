@@ -70,7 +70,8 @@ async function opciones(raiz: Page | Locator): Promise<PageAssertionsToHaveScree
     await marcarRecortados(raiz.locator(sel))
     mask.push(raiz.locator(`${sel}:not([${RECORTADO}])`).filter({ visible: true }))
   }
-  return { animations: 'disabled', caret: 'hide', mask }
+  // El suavizado del borde de un icono varía en un píxel según el controlador gráfico.
+  return { animations: 'disabled', caret: 'hide', mask, maxDiffPixels: 2 }
 }
 
 /** Aparca el ratón en la marca de la barra de estado, que no reacciona al paso. */

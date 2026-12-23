@@ -12,6 +12,7 @@ import { crearCarpetaTemporal } from '../../../scripts/pruebas/temporales.mts'
 import { register } from 'node:module'
 import { spawnSync, spawn } from 'node:child_process'
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -38,6 +39,7 @@ register('data:text/javascript,' + encodeURIComponent(hookResolucionTs))
 const { guionRelevoMac, bundleDesdeExe, interpretarMarcaRelevo } = await import('./relevoMacPuro.ts')
 const { citarSh } = await import('../../shared/citarShell.ts')
 const { plataformaActual } = await import('../../shared/plataforma.ts')
+const { EQUIPO_RELEVO_MAC, REQUISITO_FIRMA_MAC } = await import('../../shared/firmaMac.mts')
 
 // ---------------------------------------------------------------------------
 // Arnés
@@ -65,6 +67,10 @@ function saltar(nombre: string, motivo: string): void {
 }
 
 const ES_MAC = plataformaActual() === 'mac'
+const SH_PRUEBA = process.env.TESSERA_PRUEBA_SH ??
+  (process.platform === 'win32'
+    ? join(process.env.ProgramFiles ?? 'C:/Program Files', 'Git', 'usr', 'bin', 'sh.exe')
+    : '/bin/sh')
 
 /**
  * Rutas HOSTILES a propósito, y no por deporte: en macOS el espacio es la norma
@@ -169,6 +175,173 @@ function limpiar(w: string): void {
   rmSync(w, { recursive: true, force: true })
 }
 
+function probarIdentidadEnSh(): void {
+  if (!existsSync(SH_PRUEBA)) {
+    saltar('exigencia de identidad con sh', 'indique un sh en TESSERA_PRUEBA_SH')
+    return
+  }
+  const casos = [
+    { instalada: 'equipo', valida: 'si', exito: true, exigir: true },
+    { instalada: 'equipo', valida: 'no', exito: false, exigir: true },
+    { instalada: 'adhoc', valida: 'no', exito: true, exigir: false },
+    { instalada: 'anterior', valida: 'no', exito: true, exigir: false },
+    { instalada: 'ilegible', valida: 'si', exito: true, exigir: true },
+    { instalada: 'ilegible', valida: 'no', exito: false, exigir: true }
+  ]
+  for (const caso of casos) {
+    const w = crearCarpetaTemporal(join(tmpdir(), 'tessera-relevo-sh-'))
+    try {
+      const binarios = join(w, 'bin')
+      const rutaDestino = `${CONTENEDOR_HOSTIL}/Tessera.app`
+      const destino = join(w, rutaDestino)
+      const rutaPaquete = 'pa quete.zip'
+      const paquete = join(w, rutaPaquete)
+      const nueva = join(paquete, "Tessera de O'Brien.app")
+      const guion = join(w, 'relevo.sh')
+      const marca = join(w, 'marca.txt')
+      const traza = join(w, 'relevo.log')
+      for (const carpeta of [binarios, destino, nueva]) mkdirSync(carpeta, { recursive: true })
+      writeFileSync(join(destino, 'version'), 'vieja')
+      writeFileSync(join(nueva, 'version'), 'nueva')
+      writeFileSync(join(binarios, 'ditto'), '#!/bin/sh\ncp -R "$3/." "$4"\n', { mode: 0o755 })
+      writeFileSync(join(binarios, 'codesign'), `#!/bin/sh
+case "$1:$2" in
+  -dv:--verbose=2)
+    [ "$3" = ${citarSh(rutaDestino)} ] || exit 9
+    case "$FIRMA_INSTALADA" in
+      equipo) printf '%s\\n' ${citarSh(`TeamIdentifier=${EQUIPO_RELEVO_MAC}`)} >&2 ;;
+      adhoc) printf '%s\\n' 'Signature=adhoc' 'TeamIdentifier=not set' >&2 ;;
+      anterior) printf '%s\\n' 'Authority=Certificado anterior' >&2 ;;
+      ilegible) exit 1 ;;
+    esac ;;
+  --verify:--deep) [ "$3" = --strict ] && [ -f "$4/version" ] ;;
+  --verify:--strict)
+    printf '%s\\n' 'se comprobó el requisito de identidad'
+    [ "$3" = -R ] && [ "$4" = ${citarSh(REQUISITO_FIRMA_MAC)} ] &&
+      [ -f "$5/version" ] && [ "$FIRMA_NUEVA_VALIDA" = si ] ;;
+  *) exit 9 ;;
+esac
+`, { mode: 0o755 })
+      writeFileSync(guion, guionRelevoMac({
+        pid: 999_999,
+        zip: rutaPaquete,
+        destino: rutaDestino,
+        marca: 'marca.txt',
+        traza: 'relevo.log',
+        relanzar: false,
+        esperaSegundos: 1
+      }))
+      const ejecucion = spawnSync(SH_PRUEBA, ['-c', 'PATH="./bin:$PATH"; export PATH; exec sh relevo.sh'], {
+        cwd: w,
+        encoding: 'utf8',
+        timeout: 10_000,
+        env: { ...process.env, FIRMA_INSTALADA: caso.instalada, FIRMA_NUEVA_VALIDA: caso.valida }
+      })
+      const desenlace = readFileSync(marca, 'utf8').trim()
+      const registro = readFileSync(traza, 'utf8')
+      const comprobada = registro.includes('\nse comprobó el requisito de identidad\n')
+      const version = readFileSync(join(destino, 'version'), 'utf8').trim()
+      check(
+        `instalada ${caso.instalada}, nueva cumple el requisito: ${caso.valida}`,
+        comprobada === caso.exigir && ejecucion.status === (caso.exito ? 0 : 1) &&
+          version === (caso.exito ? 'nueva' : 'vieja') &&
+          (caso.exito ? desenlace === 'ok' : desenlace.includes('no lleva la firma Developer ID de Tessera')),
+        `estado ${ejecucion.status}, versión ${version}, requisito comprobado: ${comprobada}, ${desenlace}` +
+          (comprobada === caso.exigir && ejecucion.status === (caso.exito ? 0 : 1) ? '' : `\n${registro}`)
+      )
+    } finally {
+      limpiar(w)
+    }
+  }
+}
+
+/** Una copia apartada que no se deja borrar: el relevo para sin mover la instalada. */
+function probarApartadoAtascadoEnSh(): void {
+  if (!existsSync(SH_PRUEBA)) {
+    saltar('apartado que no se puede borrar', 'indique un sh en TESSERA_PRUEBA_SH')
+    return
+  }
+  const w = crearCarpetaTemporal(join(tmpdir(), 'tessera-relevo-apartado-'))
+  try {
+    const binarios = join(w, 'bin')
+    const destino = join(w, 'Tessera.app')
+    const apartado = `${destino}.anterior`
+    const nueva = join(w, 'paquete.zip', 'Tessera.app')
+    for (const carpeta of [binarios, destino, apartado, nueva]) mkdirSync(carpeta, { recursive: true })
+    writeFileSync(join(destino, 'version'), 'vieja')
+    writeFileSync(join(nueva, 'version'), 'nueva')
+    writeFileSync(join(binarios, 'ditto'), '#!/bin/sh\ncp -R "$3/." "$4"\n', { mode: 0o755 })
+    writeFileSync(join(binarios, 'codesign'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    writeFileSync(join(binarios, 'rm'),
+      '#!/bin/sh\ncase "$2" in *.anterior) exit 1 ;; esac\nPATH=/usr/bin:/bin exec rm "$@"\n', { mode: 0o755 })
+    writeFileSync(join(w, 'relevo.sh'), guionRelevoMac({
+      pid: 999_999,
+      zip: 'paquete.zip',
+      destino: 'Tessera.app',
+      marca: 'marca.txt',
+      traza: 'relevo.log',
+      relanzar: false,
+      esperaSegundos: 1
+    }))
+    const r = spawnSync(SH_PRUEBA, ['-c', 'PATH="./bin:$PATH"; export PATH; exec sh relevo.sh'], {
+      cwd: w,
+      encoding: 'utf8',
+      timeout: 10_000
+    })
+    const desenlace = readFileSync(join(w, 'marca.txt'), 'utf8').trim()
+    const version = existsSync(join(destino, 'version')) ? readFileSync(join(destino, 'version'), 'utf8') : '(sin app)'
+    check('un apartado que no se puede borrar para el relevo con la instalada en su sitio',
+      r.status === 1 && version === 'vieja' && !existsSync(join(apartado, 'Tessera.app')) &&
+        desenlace.includes('no se pudo borrar una copia anterior'),
+      `estado ${r.status}, versión ${version}, ${desenlace}`)
+  } finally {
+    limpiar(w)
+  }
+}
+
+function probarRelevoConDeveloperId(): void {
+  const app = process.env.TESSERA_PRUEBA_APP_PUBLICADA
+  if (!app) {
+    saltar('relevo con Developer ID', 'indique el bundle firmado en TESSERA_PRUEBA_APP_PUBLICADA')
+    return
+  }
+  const w = crearCarpetaTemporal(join(tmpdir(), 'tessera-relevo-developer-id-'))
+  try {
+    const destino = join(w, CONTENEDOR_HOSTIL, 'Tessera.app')
+    const marca = join(w, 'marca.txt')
+    const traza = join(w, 'relevo.log')
+    mkdirSync(join(w, CONTENEDOR_HOSTIL))
+    const copia = spawnSync('ditto', [app, destino], { encoding: 'utf8', timeout: 120_000 })
+    if (copia.status !== 0) throw new Error(`no se pudo copiar la app publicada: ${copia.stderr}`)
+    const opciones = { pid: pidMuerto(), destino, marca, traza, relanzar: false }
+    const original = join(destino, 'Contents', 'Resources', 'app', 'package.json')
+    appendFileSync(original, '\n')
+    const lectura = spawnSync('codesign', ['-dv', '--verbose=2', destino], { encoding: 'utf8' })
+    const firmaRota = spawnSync('codesign', ['--verify', '--deep', '--strict', destino])
+    check('la firma de la instalada revela el equipo aunque su sello esté roto',
+      lectura.status === 0 && lectura.stderr.includes(`TeamIdentifier=${EQUIPO_RELEVO_MAC}`) && firmaRota.status !== 0,
+      `lectura ${lectura.status}, verificación ${firmaRota.status}`)
+
+    const adhoc = join(w, 'fuente', 'Tessera.app')
+    crearBundle(adhoc, 'nueva')
+    const zipAdhoc = join(w, 'adhoc.zip')
+    empaquetar(adhoc, zipAdhoc)
+    const rechazo = correrGuion(w, { ...opciones, zip: zipAdhoc })
+    check('la instalada con Developer ID y sello roto rechaza la actualización ad-hoc',
+      rechazo.status === 1 && rechazo.marca.includes('no lleva la firma Developer ID de Tessera') &&
+        existsSync(original) && !existsSync(`${destino}.anterior`), rechazo.marca)
+
+    const zipDeveloperId = join(w, 'developer-id.zip')
+    empaquetar(app, zipDeveloperId)
+    const relevo = correrGuion(w, { ...opciones, zip: zipDeveloperId })
+    const comprobada = spawnSync('codesign', ['--verify', '--strict', '-R', REQUISITO_FIRMA_MAC, destino])
+    check('la versión con el mismo Developer ID repara la instalada',
+      relevo.status === 0 && relevo.marca === 'ok' && comprobada.status === 0, relevo.marca)
+  } finally {
+    limpiar(w)
+  }
+}
+
 // ---------------------------------------------------------------------------
 function main(): void {
   // =========================================================================
@@ -229,14 +402,17 @@ function main(): void {
   {
     // El ORDEN es la propiedad que salva al usuario: apartar (no borrar) va después
     // de verificar la firma, y el borrado de lo apartado va después de poner la nueva.
-    const iFirma = guion.indexOf('codesign --verify')
+    const iFirma = guion.indexOf('codesign --verify --deep --strict "$nueva"')
+    const iInstalada = guion.indexOf('codesign -dv --verbose=2 "$destino"')
+    const iRequisito = guion.indexOf(`codesign --verify --strict -R ${citarSh(REQUISITO_FIRMA_MAC)} "$nueva"`)
     const iApartar = guion.indexOf('mv "$destino" "$apartado"')
     const iPoner = guion.indexOf('mv "$nueva" "$destino"')
     const iBorrar = guion.indexOf('rm -rf "$apartado"\nrm -rf "$stage"')
     check(
-      '(2a) verificar firma -> apartar -> poner -> y sólo entonces borrar lo apartado',
-      iFirma > 0 && iApartar > iFirma && iPoner > iApartar && iBorrar > iPoner,
-      `firma@${iFirma} apartar@${iApartar} poner@${iPoner} borrar@${iBorrar}`
+      '(2a) verificar firma, leer instalada y exigir identidad antes de apartar y sustituir',
+      iFirma > 0 && iInstalada > iFirma && iRequisito > iInstalada &&
+        iApartar > iRequisito && iPoner > iApartar && iBorrar > iPoner,
+      `firma@${iFirma} instalada@${iInstalada} requisito@${iRequisito} apartar@${iApartar}`
     )
     check(
       '(2b) el .app se BUSCA con find, no se supone el nombre (el fallo de la sonda)',
@@ -344,14 +520,14 @@ function main(): void {
       'esperaSegundos 7 -> vueltas 14'
     )
   }
-  if (existsSync('/bin/sh')) {
+  if (existsSync(SH_PRUEBA)) {
     // `sh -n` analiza la sintaxis SIN ejecutar nada. Es lo que caza un
     // entrecomillado roto por una ruta hostil antes de que el guion corra sobre la
     // app de alguien; y corre en cualquier POSIX, no sólo en macOS.
     const w = crearCarpetaTemporal(join(tmpdir(), 'tessera-sintaxis-'))
     const g = join(w, 'relevo.sh')
     writeFileSync(g, guionRelevoMac({ ...OPC, relanzar: true, argumentos: ["--user-data-dir=/a 'b'/c"] }))
-    const r = spawnSync('/bin/sh', ['-n', g], { encoding: 'utf8' })
+    const r = spawnSync(SH_PRUEBA, ['-n', 'relevo.sh'], { cwd: w, encoding: 'utf8' })
     check(
       '(2m) el guion es sintácticamente válido para sh con rutas hostiles',
       r.status === 0,
@@ -359,7 +535,7 @@ function main(): void {
     )
     limpiar(w)
   } else {
-    saltar('(2m) sintaxis con sh -n', 'no hay /bin/sh en esta máquina')
+    saltar('(2m) sintaxis con sh -n', 'indique un sh en TESSERA_PRUEBA_SH')
   }
 
   // =========================================================================
@@ -390,8 +566,10 @@ function main(): void {
   // =========================================================================
   hr('(4) EJECUCIÓN REAL: el caso bueno — sustituye y lo deja dicho')
   // =========================================================================
+  probarIdentidadEnSh()
+  probarApartadoAtascadoEnSh()
   if (!ES_MAC) {
-    saltar('(4..8) ejecución del guion', 'ditto y codesign son de macOS')
+    saltar('(4..9) ejecución del guion con firmas reales', 'ditto y codesign son de macOS')
   } else {
     const e = montarEscenario('ok')
     try {
@@ -617,6 +795,35 @@ function main(): void {
       }
       limpiar(e8.w)
     }
+
+    const e9 = montarEscenario('adhoc')
+    try {
+      const fuente = join(e9.w, 'fuente', 'Tessera.app')
+      crearBundle(fuente, 'nueva')
+      empaquetar(fuente, e9.zip)
+      // Un recurso alterado rompe el sello sin cambiar la identidad de la instalada.
+      writeFileSync(rutaSello(e9.destino), 'cambio local\n')
+      const lectura = spawnSync('codesign', ['-dv', '--verbose=2', e9.destino], { encoding: 'utf8' })
+      const firmaRota = spawnSync('codesign', ['--verify', '--deep', '--strict', e9.destino])
+      check('(9a) la instalada aún se identifica como ad-hoc con el sello roto',
+        lectura.status === 0 && lectura.stderr.includes('Signature=adhoc') && firmaRota.status !== 0,
+        `lectura ${lectura.status}, verificación ${firmaRota.status}`)
+      const ejecucion = correrGuion(e9.w, {
+        pid: pidMuerto(),
+        zip: e9.zip,
+        destino: e9.destino,
+        marca: e9.marca,
+        traza: e9.traza,
+        relanzar: false,
+        esperaSegundos: 5
+      })
+      check('(9b) se permite el relevo de ad-hoc a ad-hoc',
+        ejecucion.status === 0 && ejecucion.marca === 'ok' && selloDe(e9.destino) === 'nueva',
+        `estado ${ejecucion.status}, ${ejecucion.marca}`)
+    } finally {
+      limpiar(e9.w)
+    }
+    probarRelevoConDeveloperId()
   }
 
   // ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@
 // Decisiones: docs/decisiones/agentes/agente-de-la-terminal.md
 // =============================================================================
 import type { SshConexion, SshMetodo } from '../../shared/ssh-ipc.ts'
-import { REGLAS_SSH, fraseExcluidas, grupoDe, type CatalogoAgentes } from './catalogoAgentes.ts'
+import { REGLAS_SSH, avisoDeConexion, fraseExcluidas, grupoDe, type CatalogoAgentes } from './catalogoAgentes.ts'
 
 /** Marca de inicio del bloque gestionado de las conexiones SSH. */
 export const INICIO_SSH = '<!-- tessera:ssh:start -->'
@@ -42,7 +42,8 @@ function fila(c: SshConexion, grupos: ReadonlyMap<string, string>): string {
   const grupo = grupoDe(c, grupos) ?? 'Sin grupo'
   const destino = `${c.usuario}@${c.host}:${c.puerto}`
   const huella = c.huellaServidor.length > 0 ? 'confirmada' : 'SIN CONFIRMAR'
-  return `| ${textoSeguro(c.alias)} | ${textoSeguro(grupo)} | ${textoSeguro(destino)} | ${METODO[c.metodo]} | ${huella} |`
+  const aviso = c.huellaServidor.length > 0 ? avisoDeConexion(c) : ''
+  return `| ${textoSeguro(c.alias)} | ${textoSeguro(grupo)} | ${textoSeguro(destino)} | ${METODO[c.metodo]}${aviso} | ${huella} |`
 }
 
 /** La tabla de las disponibles (en el orden del catálogo) y cuántas más hay sin nombrarlas; con el registro ilegible, su aviso. */

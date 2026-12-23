@@ -18,8 +18,10 @@ import {
   validarOpcionesFormularioMongo
 } from '../../../../shared/uriConexion.ts'
 import type { DbAutenticacion, DbMotor, DbTls } from '../../../../shared/db-ipc.ts'
+import { nunca } from '../../../../shared/nunca.ts'
 import type { DefCampo, EsquemaUri, OpcionAutenticacion, PresentacionMotor } from './camposConexionTipos.ts'
 import { txConexionCampos } from './textosConexionCampos.ts'
+import { txConexionDialogo } from './textosConexionDialogo.ts'
 
 /**
  * Lo que dice cada autenticación en el selector. Sin el nombre de un sistema operativo a
@@ -29,7 +31,33 @@ import { txConexionCampos } from './textosConexionCampos.ts'
  */
 export function etiquetasAutenticacion(): Readonly<Record<DbAutenticacion, string>> {
   const t = txConexionCampos()
-  return { sql: t.autenticacionSql(etiquetaMotor('sqlserver')), ntlm: t.autenticacionNtlm }
+  return {
+    sql: t.autenticacionSql(etiquetaMotor('sqlserver')),
+    ntlm: t.autenticacionNtlm,
+    entraPrincipal: t.autenticacionEntraPrincipal
+  }
+}
+
+/**
+ * Las etiquetas de usuario y contraseña: con una entidad de servicio, el id de la aplicación y su
+ * secreto (los mismos campos, que se guardan igual); con las demás, o en un motor sin
+ * autenticación que elegir, las de siempre.
+ */
+export function etiquetasCredenciales(motor: DbMotor, autenticacion: DbAutenticacion): { usuario: string; contrasena: string } {
+  const d = txConexionDialogo()
+  const deSiempre = { usuario: d.usuario, contrasena: d.contrasena }
+  if (!usaOpcional(descriptor(motor), 'autenticacion')) return deSiempre
+  switch (autenticacion) {
+    case 'sql':
+    case 'ntlm':
+      return deSiempre
+    case 'entraPrincipal': {
+      const t = txConexionCampos()
+      return { usuario: t.idAplicacionCliente, contrasena: t.secretoCliente }
+    }
+    default:
+      return nunca(autenticacion, 'etiquetasCredenciales')
+  }
 }
 
 /** Las opciones del selector de autenticación, en el orden de `AUTENTICACIONES`. */

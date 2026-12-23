@@ -1,5 +1,6 @@
 # Excepciones limitadas a una declaración actual; las categorías y el uso se validan en la guardia.
 archivo	contenedor	nombre	motivo
+scripts/comprobarFirmaMac.mjs		beforePack	api-ajena
 src/main/actualizacion/descargaManual.ts	ArchivoDeFeed	size	api-ajena
 src/main/actualizacion/erroresActualizacion.ts	codigoErrorActualizacion	code	api-ajena
 src/main/actualizacion/erroresActualizacion.ts	errorActualizacionNoAplicable	code	api-ajena
@@ -352,6 +353,7 @@ src/shared/archivos-ipc.ts	EntradaListadoZip	size	cruza-proceso
 src/shared/archivos-ipc.ts	ResultadoGuardarSinTitulo	canceled	cruza-proceso
 src/shared/motores/tipos.ts	ParametrosFormateador	named	api-ajena
 src/shared/motores/tipos.ts	ParametrosFormateador	numbered	api-ajena
+src/shared/plataforma.ts	CapacidadesPlataforma	autoInstalarUpdate	cruza-proceso
 src/shared/sql/avisosSql.ts		esWithDeCte	formato-ajeno
 src/shared/sql/avisosSql.ts		hayBeginAtomic	formato-ajeno
 src/shared/sql/clasificarSqlBase.ts	PropioDelDialecto	alterDatabaseFueraDeTx	formato-ajeno
@@ -394,7 +396,10 @@ src/shared/sql/parametrosSql.ts		esCreateTriggerSqlite	formato-ajeno
 src/shared/sql/secretosSql.ts		taparIdentifiedBy	formato-ajeno
 src/shared/terminal-ipc.ts	MensajeRedimensionarTerminal	rows	api-ajena
 src/tdb/celdasMysql.cjs		typeCast	api-ajena
+src/tdb/entraSqlserver.cjs	CredencialEntra	getToken	api-ajena
 src/tdb/oracle.cjs		connectString	api-ajena
 src/tdb/peticionSqlserver.cjs		esBigInt	formato-ajeno
 src/tdb/test-sqlite-comun.mts		close	api-ajena
 src/tdb/test-sqlite-comun.mts		limits	api-ajena
+src/tdb/test-sqlserver-comun.mts	moduloManejadorFalso	Login7TokenHandler	api-ajena
+src/tdb/test-sqlserver-comun.mts	Login7TokenHandler	connection	api-ajena

@@ -120,30 +120,17 @@ permiso de ejecución al AppImage (`chmod +x Tessera-linux-x86_64.AppImage`) y �
 Tessera se actualiza automáticamente en las tres plataformas: descarga la versión nueva en segundo
 plano y la aplica al cerrarse. Puede cambiarlo en **Configuración › Actualizaciones**.
 
-### Primer inicio de una aplicación sin firma de pago
+### Primer inicio
 
-Tessera es un proyecto independiente de código abierto y no está firmado con un certificado de pago.
-Por ello, Windows y macOS muestran un aviso la primera vez que se abre.
+- **Windows.** El instalador va sin firmar. Si SmartScreen muestra "Windows protegió su PC", haga clic
+  en **Más información** y después en **Ejecutar de todas formas**. Tessera descarga sus actualizaciones
+  y el aviso no vuelve a aparecer.
+- **macOS.** Abra Tessera desde **Aplicaciones**. La versión publicada está firmada con Developer ID
+  y notarizada por Apple, por lo que Gatekeeper permite la primera apertura con la cuarentena intacta.
+  Si actualiza desde una versión sin Developer ID, macOS le pedirá una vez más sus permisos. Cuando
+  el Llavero pida acceso a las contraseñas guardadas, haga clic en **Permitir siempre**.
 
-- **Windows.** SmartScreen muestra "Windows protegió su PC". Haga clic en **Más información** y después
-  en **Ejecutar de todas formas**.
-- **macOS 15 Sequoia y posteriores.** La primera apertura se bloquea. Abra **Ajustes del Sistema ›
-  Privacidad y seguridad**, baje hasta el aviso sobre Tessera, haga clic en **Abrir de todos modos** y
-  confirme.
-- **macOS 12 a 14.** Haga clic derecho (o Control-clic) en Tessera, dentro de Aplicaciones, seleccione
-  **Abrir** y confirme.
-- **Cualquier versión de macOS, desde la terminal:**
-
-  ```bash
-  xattr -dr com.apple.quarantine /Applications/Tessera.app
-  ```
-
-Solo es necesario una vez: las actualizaciones las descarga Tessera y no vuelven a mostrar este aviso.
 También puede [compilar Tessera desde el código](#compilar-desde-el-código).
-
-En macOS, la aplicación se firma con un certificado propio de Tessera, el mismo en todas las versiones,
-de modo que los permisos concedidos se conservan al actualizar. El Llavero vuelve a preguntar una vez
-tras cada actualización si Tessera puede usar sus contraseñas: haga clic en **Permitir siempre**.
 
 ## Requisitos
 
@@ -347,7 +334,7 @@ el de la vista de bases de datos. Permite saltar a una casilla, ampliarla y sali
 ![Vista de conexiones con el árbol de la base, una consola SQL y la rejilla de resultados](assets/capturas/bases-de-datos.png)
 
 - **Oracle, PostgreSQL, SQL Server, MySQL, MariaDB, MongoDB, Redis y SQLite**, organizados por perfil. Redis
-  también con Sentinel y Cluster.
+  también con Sentinel y Cluster; SQL Server, también con Microsoft Entra (entidad de servicio).
 - **Conexiones cifradas** (SSL/TLS, y TCPS en Oracle) y **por un túnel SSH**, también con bastión.
 - Árbol de esquemas y objetos, rejilla con paginado y exportación, consolas SQL con autocompletado, formato,
   planes de ejecución e historial, y consolas propias para MongoDB y Redis.
@@ -409,6 +396,7 @@ actualización no los modifica.
   - la comprobación de versiones nuevas de los agentes en el registro de npm, el canal de versiones de Claude
     Code y, en macOS, Homebrew;
   - a petición del usuario, la descarga de Oracle Instant Client desde oracle.com;
+  - al usar una conexión de SQL Server con Microsoft Entra, los servicios de inicio de sesión de Microsoft;
   - al construir la imagen del contenedor, Docker descarga la imagen base y los paquetes de sus registros
     públicos.
 - **Lo que cada agente hace con su proveedor** (Anthropic en Claude Code, OpenAI en Codex) lo rigen ese proveedor
@@ -432,7 +420,7 @@ de modo que no toca una copia instalada. Para generar el instalador de la plataf
 
 ```bash
 npm run release:win   # Windows: dist/Tessera-<versión>-Setup.exe
-npm run release:mac   # macOS:   dist/Tessera-<versión>-arm64.dmg (y el .zip que usan las actualizaciones)
+npm run build:mac     # macOS:   dist/Tessera-<versión>-arm64.dmg, sin firma de Apple
 npm run release:linux # Linux:   dist/Tessera-linux-x86_64.AppImage
 ```
 

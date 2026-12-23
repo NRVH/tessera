@@ -63,12 +63,6 @@ export function esLinux(): boolean {
  *      Un `false` sin ese porqué es una nota de "no me dio tiempo" disfrazada de
  *      límite del sistema.
  *
- * El auto-update es el caso que fijó la regla. Estuvo en `false` en macOS porque
- * Squirrel.Mac no puede aplicar una actualización sin Developer ID —cierto, medido y
- * no arreglable con configuración—, y de ahí se concluyó que macOS no podía
- * actualizarse sola. La conclusión era falsa: lo que no se podía usar era Squirrel.
- * Ver `autoInstalarUpdate` abajo.
- *
  * Cuando el equivalente nativo se comporta MEJOR o distinto que el de Windows, no se
  * fuerza a parecerse: se documenta la diferencia (`relevoMac.ts` enumera las tres
  * cosas que en macOS sobran).
@@ -99,9 +93,7 @@ export interface CapacidadesPlataforma {
    * equivocado. Es cierto que las asociaciones de TIPO viven en
    * `CFBundleDocumentTypes` del `Info.plist` del .app, las indexa Launch Services al
    * instalarlo y no se pueden encender ni apagar: "Abrir con › Tessera" sobre un
-   * archivo ya funciona siempre y no hay nada que conmutar ahí. Pero de eso no se
-   * sigue que macOS no tenga interruptor, igual que de "Squirrel no puede" no se
-   * seguía que macOS no pudiera actualizarse (ver `autoInstalarUpdate`). El
+   * archivo ya funciona siempre y no hay nada que conmutar ahí. El
    * equivalente idiomático del menú contextual de Windows es el submenú «Servicios» /
    * «Acciones rápidas» del clic derecho del Finder, y eso se alimenta de bundles
    * `.workflow` en `~/Library/Services`: el HOME del usuario, sin administrador, sin
@@ -129,16 +121,8 @@ export interface CapacidadesPlataforma {
    * Windows sí, con NSIS: electron-updater relanza el instalador y el instalador
    * hace el trabajo.
    *
-   * macOS SÍ, pero NO con Squirrel.Mac. La distinción es la que costó el error de
-   * bulto anterior, que dejó esta capacidad en `false`: Squirrel valida el paquete
-   * nuevo contra el REQUISITO DESIGNADO del que corre, y el de una firma ad-hoc es su
-   * propio cdhash (`codesign -d -r-` -> `designated => cdhash H"…"`). El paquete
-   * nuevo tiene otro cdhash porque es otro binario, así que esa comprobación no puede
-   * pasar nunca y `quitAndInstall` devolvía `false` sin explicarse. Lo que no sirve
-   * sin Developer ID es Squirrel, no la actualización: sustituir un `.app` es
-   * renombrar un directorio, y eso se hace con `ditto` y `mv` desde un guion que
-   * sobrevive a la app. Es lo que hace `main/actualizacion/relevoMac.ts`, y por eso esto
-   * vale `true` en Mac.
+   * macOS sí, con el relevo de `main/actualizacion/relevoMac.ts`. El guion sobrevive
+   * al cierre, verifica el paquete y conserva la versión instalada hasta poder sustituirla.
    *
    * Lo que la capacidad dice es "esta PLATAFORMA sabe hacerlo". Que esta COPIA
    * concreta pueda —que el `.app` esté en un sitio donde se pueda escribir— es otra

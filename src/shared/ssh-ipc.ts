@@ -110,7 +110,8 @@ export type SshMetodo = 'contrasena' | 'clave' | 'sistema'
 
 /**
  * ¿Pide el método un secreto para entrar? La contraseña, o la frase de una clave que la tiene. La única
- * copia de la regla: la usan el main (la prueba, `tssh`) y el formulario.
+ * copia de la regla: la usan el main (la prueba y, por `estadoSecreto`, `tssh` y lo que se dice a los agentes)
+ * y el formulario.
  */
 export function pideSecretoSsh(c: { metodo: SshMetodo; clave?: { cifrada: boolean } | null }): boolean {
   return c.metodo === 'contrasena' || (c.metodo === 'clave' && c.clave?.cifrada === true)

@@ -60,6 +60,18 @@ const MENSAJES: ReadonlyArray<{ motivo: MotivoSalidaTerminal; principio: string;
 
 const fuente = (principio: string): string => principio.replaceAll(' ', String.raw`\s*`)
 
+/** El rechazo de credenciales con el formato de ssh, que dice a quién: `usuario@host: Permission denied (métodos).` */
+const RECHAZO = String.raw`([^\s@]{1,64}@\S{1,300}?): Permission denied \([a-z0-9@.,-]{1,300}\)\.`
+/**
+ * Lo único que sigue al rechazo de un bastión: lo que escribe el ssh exterior al caer su `ProxyCommand`
+ * (una vez por cada salto) y, con `tssh cp`, la despedida de scp.
+ */
+const CAIDA_DEL_SALTO =
+  String.raw`(?: (?:kex_exchange_identification: Connection closed by remote host )?Connection closed by UNKNOWN port 65535)+` +
+  String.raw`(?: (?:[^\r\n]{0,300}?scp(?:\.exe)?: Connection closed|lost connection))?\s*$`
+const EMPIEZA_RECHAZO = new RegExp(`^${fuente(RECHAZO)}`)
+const RECHAZO_DE_BASTION = new RegExp(`^${fuente(RECHAZO)}${fuente(CAIDA_DEL_SALTO)}`)
+
 const PATRONES = MENSAJES.map(({ motivo, principio, corte }) => ({
   motivo,
   alPrincipio: new RegExp(`^(?:${fuente(principio)})`),
@@ -109,20 +121,51 @@ export function clasificarSalidaSsh(
   opciones: OpcionesClasificacion = {}
 ): MotivoSalidaTerminal | undefined {
   if (!esSalidaDeFalloSsh(codigoSalida, plataforma)) return undefined
-  const lineas = cola
-    .split(/[\r\n]+/)
-    .filter((linea) => linea.trim() !== '')
-    .slice(-LINEAS_FINALES)
+  const lineas = lineasFinales(cola)
   // La última línea de la sesión sin contar la despedida: la única donde un corte cuenta en mitad.
   const final = lineas.length - (lineas.length > 1 && DESPEDIDA.test(lineas[lineas.length - 1]) ? 2 : 1)
   const huellaPropia = carpetaHuellas === undefined || nombraCarpeta(lineas, carpetaHuellas, plataforma)
   const motivo = motivoMasReciente(lineas, final)
   if (opciones.sinConfirmar === true && esSinConfirmar(motivo, lineas)) return 'ssh-huella-sin-confirmar'
   if (motivo === 'ssh-huella-cambiada') return huellaPropia ? motivo : undefined
-  // Con un bastión, su aviso de huella va seguido del cierre del ssh exterior («Connection closed by
-  // UNKNOWN port 65535»): ese cierre lo causó la huella, y es ella lo que hay que decir.
-  if (motivo === 'ssh-inalcanzable' && huellaPropia && lineas.some((l) => HUELLA_RECHAZADA.test(l))) return 'ssh-huella-cambiada'
-  return motivo
+  return motivo === 'ssh-inalcanzable' ? causaDelCierre(cola, lineas, huellaPropia) : motivo
+}
+
+/**
+ * Con un bastión, a su aviso de huella o a su rechazo de las credenciales le sigue el cierre del ssh exterior
+ * («Connection closed by UNKNOWN port 65535»): ese cierre lo causó el bastión, y es eso lo que hay que decir.
+ */
+function causaDelCierre(cola: string, lineas: readonly string[], huellaPropia: boolean): MotivoSalidaTerminal {
+  if (huellaPropia && lineas.some((l) => HUELLA_RECHAZADA.test(l))) return 'ssh-huella-cambiada'
+  return ultimoRechazo(cola)?.deBastion === true ? 'ssh-autenticacion' : 'ssh-inalcanzable'
+}
+
+function lineasFinales(cola: string): string[] {
+  return cola
+    .split(/[\r\n]+/)
+    .filter((linea) => linea.trim() !== '')
+    .slice(-LINEAS_FINALES)
+}
+
+/** A quién rechazó ssh las credenciales. */
+export interface RechazoSsh {
+  /** El mensaje de ssh, sin lo que le sigue. */
+  mensaje: string
+  /** El `usuario@host` rechazado, como lo escribe ssh. */
+  destino: string
+  /** Es un bastión: detrás solo va la caída del ssh que saltaba por él. */
+  deBastion: boolean
+}
+
+/** El último rechazo de credenciales de la salida; `null` si ssh no dejó escrito a quién. */
+export function ultimoRechazo(cola: string): RechazoSsh | null {
+  const lineas = lineasFinales(cola)
+  for (let i = lineas.length - 1; i >= 0; i--) {
+    const desde = lineas.slice(i).join('')
+    const m = EMPIEZA_RECHAZO.exec(desde)
+    if (m !== null) return { mensaje: m[0], destino: m[1], deBastion: RECHAZO_DE_BASTION.test(desde) }
+  }
+  return null
 }
 
 /** El final del aviso de huella de ssh: el mismo con la huella cambiada que con una desconocida en estricto. */

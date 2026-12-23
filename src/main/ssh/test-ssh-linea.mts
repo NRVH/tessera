@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { esWindows } from '../../shared/plataforma.ts'
 import { admiteBinarioDePrueba, entornoSsh, resolverBinariosSsh, VAR_SSH_BINARIO } from './binariosSsh.ts'
 import { ARG_ARNES_E2E } from '../../shared/arnesE2e.ts'
-import { clasificarSalidaSsh, esSalidaDeFalloSsh } from './clasificacionSalida.ts'
+import { clasificarSalidaSsh, esSalidaDeFalloSsh, ultimoRechazo } from './clasificacionSalida.ts'
 import { argumentosSsh, citarRutaOpcion, mensajeSinCopiaClave, type DestinoLineaSsh } from './lineaSsh.ts'
 
 const MENSAJE_SIN_COPIA_CLAVE = mensajeSinCopiaClave()
@@ -338,6 +338,39 @@ hr('4 - Por qué salió con 255: solo mensajes de ssh a principio de línea (y n
   check('(4s5) agente (sin la opción): como siempre, sin motivo con carpeta', huellaDe(sinConfirmar, carpetaWindows, 'windows') === 'undefined', huellaDe(sinConfirmar, carpetaWindows, 'windows'))
   check('(4s6) persona: un 0 no tiene motivo aunque lleve el aviso', clasificarSalidaSsh(0, sinConfirmar, 'windows', carpetaWindows, { sinConfirmar: true }) === undefined, 'sin motivo')
   check('(4h9) los demás motivos no dependen de la carpeta', clasificarSalidaSsh(255, 'Permission denied (publickey).\r\n', 'windows', carpetaWindows) === 'ssh-autenticacion', String(clasificarSalidaSsh(255, 'Permission denied (publickey).\r\n', 'windows', carpetaWindows)))
+  // Reales (laboratorio): rechaza un bastión y detrás va lo que deja el ssh exterior al caer su ProxyCommand.
+  const niega = (quien: string, metodos = 'publickey'): string => `${quien}: Permission denied (${metodos}).\r\n`
+  const cierre = 'Connection closed by UNKNOWN port 65535\r\n'
+  const kex = 'kex_exchange_identification: Connection closed by remote host\r\n'
+  const salto = niega('clave@127.0.0.1')
+  const delBastion: Array<[string, string]> = [
+    ['ssh.exe', `${salto}${cierre}`],
+    ['ssh de Linux', `${niega('clave@bastion-lab')}${kex}${cierre}`],
+    ['dos saltos, ssh.exe', `${salto}${cierre}${cierre}`],
+    ['dos saltos, Linux', `${niega('clave@bastion-lab')}${kex}${cierre}${kex}${cierre}`],
+    ['scp.exe', `${salto}${cierre}C:/Windows/System32/OpenSSH/scp.exe: Connection closed\r\n`],
+    ['scp de Linux, con contraseña', `${niega('pruebas@bastion-lab', 'password')}${kex}${cierre}/usr/bin/scp: Connection closed\r\n`],
+    ['partido por el ancho de la terminal', `pruebas@servidor-con-un-nombre-largo.ejemplo: Permis\r\nsion denied (publickey,password).\r\nConnection closed by UNKNOWN po\r\nrt 65535\r\n`]
+  ]
+  for (const [nombre, cola] of delBastion) {
+    const motivo = clasificarSalidaSsh(255, cola)
+    const rechazo = ultimoRechazo(cola)
+    check(`(4b) rechaza el bastión (${nombre}): autenticación`, motivo === 'ssh-autenticacion' && rechazo?.deBastion === true, `${motivo} ${JSON.stringify(rechazo)}`)
+  }
+  const delDestino = ultimoRechazo(niega('pruebas@destino-lab', 'password'))
+  check('(4b) rechaza el destino: se sabe quién y que no es un bastión', delDestino?.destino === 'pruebas@destino-lab' && !delDestino.deBastion && delDestino.mensaje === 'pruebas@destino-lab: Permission denied (password).', JSON.stringify(delDestino))
+  const sinRescate: Array<[string, string]> = [
+    ['un rechazo viejo de la sesión y luego un corte', `${salto}${prompt}\r\n${cierre}`],
+    ['un rechazo viejo y un corte al escribir', `${salto}${prompt}client_loop: send disconnect: Connection reset\r\n`],
+    ['el bastión de un ssh lanzado en el remoto, más sesión y un corte', `${salto}${cierre}${prompt}client_loop: send disconnect: Connection reset\r\n`],
+    ['el «Permission denied» de una orden remota y un corte', `cat: /etc/shadow: Permission denied\r\n${cierre}`],
+    ['sin el `usuario@host:` de ssh', `Permission denied (publickey).\r\n${cierre}`],
+    ['un cierre que no es el de un ProxyCommand', `${salto}Connection closed by 192.0.2.1 port 22\r\n`]
+  ]
+  for (const [nombre, cola] of sinRescate) {
+    const motivo = clasificarSalidaSsh(255, cola)
+    check(`(4b·) sigue siendo un corte: ${nombre}`, motivo === 'ssh-inalcanzable', String(motivo))
+  }
   const negativos: Array<[string, number | null]> = [['salida 0', 0], ['salida 1 (cierre)', 1], ['salida 3 (exit remoto)', 3], ['sin código', null]]
   for (const [nombre, codigo] of negativos) {
     const motivo = clasificarSalidaSsh(codigo, 'pruebas@127.0.0.1: Permission denied (password).')

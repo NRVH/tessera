@@ -44,7 +44,8 @@ const es = {
   // --- tsshOrdenes.cjs ---
   metodos: { contrasena: 'contraseña', clave: 'archivo de clave', sistema: 'claves del sistema' },
   huellaSinConfirmar: 'huella sin confirmar',
-  sinFraseGuardada: 'sin la frase guardada',
+  sinFraseGuardada: 'sin frase guardada: depende del agente SSH',
+  fraseIlegibleAqui: 'frase ilegible aquí: depende del agente SSH',
   sinContrasenaGuardada: 'sin contraseña guardada',
   secretoIlegibleAqui: 'secreto ilegible aquí',
   lista: 'lista',
@@ -138,6 +139,7 @@ const es = {
   tssh ls [--json]
       Las conexiones que el usuario dejó disponibles para los agentes, con su destino, su
       método y si están listas (la huella confirmada y, si la piden, la contraseña guardada).
+      Una clave con frase sin guardar depende de que el agente SSH del equipo la tenga.
       Las demás no se nombran: solo cuántas son.
 
   tssh run <alias> [--timeout S] [--stdin] -- <orden>
@@ -216,7 +218,8 @@ const en = {
 
   metodos: { contrasena: 'password', clave: 'key file', sistema: 'system keys' },
   huellaSinConfirmar: 'fingerprint not confirmed',
-  sinFraseGuardada: 'passphrase not saved',
+  sinFraseGuardada: 'passphrase not saved: depends on the SSH agent',
+  fraseIlegibleAqui: 'passphrase unreadable here: depends on the SSH agent',
   sinContrasenaGuardada: 'password not saved',
   secretoIlegibleAqui: 'secret unreadable here',
   lista: 'ready',
@@ -307,6 +310,7 @@ const en = {
   tssh ls [--json]
       The connections the user made available to agents, with their target, their
       method and whether they are ready (fingerprint confirmed and, if needed, password saved).
+      A key whose passphrase is not saved depends on the computer's SSH agent holding it.
       Other connections are not named: only their count is shown.
 
   tssh run <alias> [--timeout S] [--stdin] -- <command>

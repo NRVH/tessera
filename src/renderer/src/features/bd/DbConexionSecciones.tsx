@@ -17,6 +17,7 @@ import {
   descriptorDe,
   entornoDeRadio,
   etiquetaSoloLectura,
+  etiquetasCredenciales,
   MOTORES_CONEXION,
   opcionesEntorno,
   proponeConfiarCertificado,
@@ -192,11 +193,15 @@ export function CampoUri(p: PropsUri): React.JSX.Element {
   return p.uri.abierta ? uriAbierta(p) : botonUri(p)
 }
 
-/** Usuario y contraseña (de solo escritura, con su ojo). */
+/**
+ * Usuario y contraseña (de solo escritura, con su ojo), con las etiquetas de la autenticación elegida.
+ * "(sin cambios)" solo si el secreto guardado sigue valiendo (`secretoGuardado`).
+ */
 export function CredencialesConexion({
   borrador,
   usuarioInvalido,
   pista,
+  secretoGuardado,
   enfocarContrasena,
   verContrasena,
   setVerContrasena,
@@ -205,16 +210,18 @@ export function CredencialesConexion({
   borrador: BorradorConexion
   usuarioInvalido: true | undefined
   pista: string | undefined
+  secretoGuardado: boolean
   enfocarContrasena: boolean
   verContrasena: boolean
   setVerContrasena: React.Dispatch<React.SetStateAction<boolean>>
   editar: Editar
 }): React.JSX.Element {
   const t = txConexionDialogo()
+  const etiquetas = etiquetasCredenciales(borrador.motor, borrador.autenticacion)
   return (
     <div className="dbc-fila">
       <label className="dbc-campo dbc-crece">
-        <span className="dbc-etiqueta">{t.usuario}</span>
+        <span className="dbc-etiqueta">{etiquetas.usuario}</span>
         <input
           data-campo="user"
           aria-invalid={usuarioInvalido}
@@ -227,13 +234,13 @@ export function CredencialesConexion({
         />
       </label>
       <label className="dbc-campo dbc-crece">
-        <span className="dbc-etiqueta">{t.contrasena}</span>
+        <span className="dbc-etiqueta">{etiquetas.contrasena}</span>
         <span className="dbc-pass">
           <input
             type={verContrasena ? 'text' : 'password'}
             autoFocus={enfocarContrasena}
             value={borrador.password ?? ''}
-            placeholder={borrador.id !== undefined ? t.sinCambios : (pista ?? '')}
+            placeholder={secretoGuardado ? t.sinCambios : (pista ?? '')}
             autoComplete="new-password"
             onChange={(e) => editar({ password: e.target.value })}
             onPaste={pegarRecortado((v) => editar({ password: v }))}

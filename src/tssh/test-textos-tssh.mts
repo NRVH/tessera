@@ -85,10 +85,20 @@ function main(): void {
     ['es', es],
     ['de', es]
   ]
+  const { estadoDe } = require('./tsshOrdenes.cjs') as { estadoDe: (f: { metodo: string; huellaConfirmada: boolean; secreto: string }) => string }
   for (const [valor, esperado] of casos) {
     if (valor === undefined) delete process.env.TESSERA_IDIOMA
     else process.env.TESSERA_IDIOMA = valor
     check(`TESSERA_IDIOMA=${valor ?? '(sin definir)'}`, textosTssh() === esperado, esperado === en ? 'inglés' : 'español')
+  }
+  for (const [idioma, falta, ilegible] of [
+    ['es', 'sin frase guardada: depende del agente SSH', 'frase ilegible aquí: depende del agente SSH'],
+    ['en', 'passphrase not saved: depends on the SSH agent', 'passphrase unreadable here: depends on the SSH agent']
+  ]) {
+    process.env.TESSERA_IDIOMA = idioma
+    const fila = { metodo: 'clave', huellaConfirmada: true }
+    check(`ls en ${idioma}: la frase ausente o ilegible depende del agente SSH`,
+      estadoDe({ ...fila, secreto: 'falta' }) === falta && estadoDe({ ...fila, secreto: 'ilegible' }) === ilegible, `${falta} / ${ilegible}`)
   }
   if (antes === undefined) delete process.env.TESSERA_IDIOMA
   else process.env.TESSERA_IDIOMA = antes

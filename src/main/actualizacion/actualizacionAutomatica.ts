@@ -237,9 +237,9 @@ export function iniciarActualizacionAutomatica(opts: OpcionesActualizacionAutoma
   log(`arranque; versión actual ${opts.sistema.version()}; feed ${ciclo.feedBase ?? '(desconocido)'}`)
 
   // Descargar sin preguntar es el estándar cuando lo descarga electron-updater. En macOS
-  // se apaga porque `MacUpdater.doDownloadUpdate` levanta un servidor HTTP local para
-  // Squirrel.Mac, el camino que no funciona sin Developer ID: el zip lo baja
-  // `atenderActualizacionMac`. Donde esta copia no puede aplicarlo (BSD, Linux fuera de un AppImage)
+  // se apaga porque el relevo necesita el ZIP en disco que baja `atenderActualizacionMac`,
+  // mientras `MacUpdater.doDownloadUpdate` lo sirve por HTTP local a Squirrel.Mac.
+  // Donde esta copia no puede aplicarlo (BSD, Linux fuera de un AppImage)
   // se apaga porque no habría forma de aplicarlo.
   motor().autoDownload = autoInstalaEstaCopia() && !esMac()
   motor().autoInstallOnAppQuit = false // el cierre es nuestro

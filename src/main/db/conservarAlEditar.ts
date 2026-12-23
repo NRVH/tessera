@@ -7,6 +7,7 @@
 // =============================================================================
 
 import { esEntorno, type ConexionBd } from '../../shared/db-ipc.ts'
+import { mismaClaseDeSecreto } from '../../shared/motores/autenticacion.ts'
 
 /** Forma persistida de una conexión: el DTO más lo que solo vive en disco. */
 export interface ConexionPersistida extends Omit<ConexionBd, 'tieneSecreto' | 'verificada' | 'archivoVisible'> {
@@ -163,10 +164,14 @@ export function huellaDestinoProbado(c: ConexionPersistida): string {
   return JSON.stringify(CAMPOS_PROBADOS.map((k) => (c[k] === undefined ? [k] : [k, c[k]])))
 }
 
-/** Contraseña: `undefined` conserva la guardada, `''` la borra y un texto la sustituye (ya viene cifrada). */
+/**
+ * Contraseña: `undefined` conserva la guardada, `''` la borra y un texto la sustituye (ya viene cifrada).
+ * Conservar, solo si sirve para lo mismo (`mismaClaseDeSecreto`): la contraseña de una cuenta no se
+ * manda como secreto de cliente de Entra ni al revés. Sin ella, la verificación cae con el secreto.
+ */
 function conservarContrasena(registro: ConexionPersistida, previo: ConexionPersistida, contrasena?: string): void {
   if (contrasena === undefined) {
-    if (previo.secretEnc) registro.secretEnc = previo.secretEnc
+    if (previo.secretEnc && mismaClaseDeSecreto(previo.autenticacion, registro.autenticacion)) registro.secretEnc = previo.secretEnc
     else delete registro.secretEnc
   } else if (contrasena === '') {
     delete registro.secretEnc

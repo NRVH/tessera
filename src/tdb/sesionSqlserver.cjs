@@ -40,7 +40,8 @@ function normalizarError(err) {
  * `connection.inTransaction` (lo mantienen los ENVCHANGE, gratis y exacto). 'pendiente' frente a
  * 'abierta': por la DMV (registros de log) SOLO si la sesión tiene VIEW SERVER STATE, que se mira
  * al abrir sin provocar ningún error: una sonda que FALLARA por permisos, con XACT_ABORT ON,
- * revertiría la transacción del usuario. Sin el permiso se DEDUCE (`txEscribio`). Equivocarse
+ * revertiría la transacción del usuario. Sin el permiso, o en la edición que niega la vista aun
+ * con él (`comun.admiteSondaTransaccion`), se DEDUCE (`txEscribio`). Equivocarse
  * hacia 'pendiente' solo cuesta un diálogo. 'fallida' no existe en SQL Server: una transacción
  * condenada no sobrevive al lote.
  */
@@ -94,6 +95,7 @@ function nuevaSesion(con, tedious, op, ganchos, proposito, textsize) {
     textsize,
     aislamiento: proposito === 'meta' ? 'READ UNCOMMITTED' : 'READ COMMITTED',
     base: null,
+    edicion: null,
     dmv: false,
     txEscribio: false,
     enCursoUsuario: false,
@@ -119,7 +121,10 @@ function vigilarConexion(s, alPerder) {
   })
 }
 
-/** Lo de la sesión en el mismo viaje que la versión: base, usuario, si tiene VIEW SERVER STATE (`HAS_PERMS_BY_NAME`, sin provocar error) y el SPID. */
+/**
+ * Lo de la sesión en el mismo viaje que la versión: base, usuario, si tiene VIEW SERVER STATE
+ * (`HAS_PERMS_BY_NAME`, sin provocar error), el SPID y la edición del motor (`comun.SQL_EDICION`).
+ */
 async function leerInfoSesion(s, proposito) {
   const inicio = comun.sqlInicioSesion(proposito)
   const previas = []
@@ -129,10 +134,18 @@ async function leerInfoSesion(s, proposito) {
     s,
     (previas.length ? previas.join('; ') + '; ' : '') +
       "SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128)), DB_NAME(), SUSER_SNAME(), " +
-      "HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW SERVER STATE'), @@SPID"
+      `HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW SERVER STATE'), @@SPID, ${comun.SQL_EDICION}`
   )
   if (s.txManual) s.implicitas = true
   return f[0] || []
+}
+
+/** Lo que depende de la edición: `SET XACT_ABORT OFF` en su lote (antes de nada del usuario) y si se puede sondear la transacción. */
+async function ajustarAEdicion(s, fila) {
+  s.edicion = Number(fila[5])
+  const tras = comun.sqlTrasAbrir(s.edicion)
+  if (tras) await interna(s, tras)
+  s.dmv = Number(fila[3]) === 1 && comun.admiteSondaTransaccion(s.edicion)
 }
 
 /** Por debajo de la versión mínima (2012) se cierra con un error que lo dice. */
@@ -171,14 +184,20 @@ async function abrir(con, secreto, ctx, opciones, ganchos) {
     e.clase = 'perdida'
     if (typeof s.ganchos.alPerder === 'function') s.ganchos.alPerder(e)
   }
-  s.conexion = await comun.conectar(config, { tedious })
+  try {
+    s.conexion = await comun.conectar(config, { tedious })
+  } catch (err) {
+    // Con la conexión, el mensaje nombra el servidor y no propone un remedio que su autenticación no admite.
+    if (err && typeof err === 'object') err.__con = con
+    throw err
+  }
   vigilarConexion(s, alPerder)
   try {
     const fila = await leerInfoSesion(s, proposito)
     const version = textoONulo(fila[0]) ?? ''
     exigirVersion(version)
     s.base = textoONulo(fila[1])
-    s.dmv = Number(fila[3]) === 1
+    await ajustarAEdicion(s, fila)
     return {
       sesion: s,
       respuesta: {

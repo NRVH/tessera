@@ -133,33 +133,11 @@ win:
 # Macs Intel, que aquí no hay ninguno. Añadir x64 el día que haga falta es una línea;
 # pagarlo hoy en cada descarga, no.
 #
-# FIRMA: AD-HOC AQUÍ Y EL CERTIFICADO DE TESSERA ENCIMA (`afterSign`), sin Developer ID ni
-# notarización. electron-builder firma el .app entero con `codesign --sign -`: no acredita
-# a nadie, pero deja un sello coherente (`codesign --verify --deep --strict` limpio,
-# `Identifier=com.noe.tessera`). `identity: null` NO equivale: electron-builder salta la
-# firma, el bundle conserva el sello de fábrica del binario de Electron sobre recursos que
-# ya son otros, y una copia descargada (con cuarentena) muere con «"Tessera" está dañado».
-#
-# Con la firma ad-hoc el requisito designado es el cdhash del binario, distinto en cada
-# versión, así que tras actualizar macOS pierde los permisos que el usuario dio a la app
-# (Accesibilidad, grabación de pantalla, acceso a carpetas). `scripts/firmarMac.mjs` vuelve
-# a firmar con el certificado de Tessera cuando hay llavero (`TESSERA_FIRMA_MAC_LLAVERO`):
-# el requisito pasa a ser el certificado y es el mismo en todas las versiones. El workflow
-# de publicación lo exige; en local, sin llavero, se queda en ad-hoc.
-#
-# Quien la descarga ve el aviso de Gatekeeper de desarrollador no identificado y la abre
-# con Ajustes del Sistema › Privacidad y seguridad › «Abrir de todos modos», o con
-# `xattr -dr com.apple.quarantine /Applications/Tessera.app`.
-#
-# LA ACTUALIZACIÓN NO LA APLICA SQUIRREL.MAC: su requisito designado es el cdhash del
-# propio binario, y el paquete nuevo tiene otro, así que con firma ad-hoc nunca pasa. La
-# aplica el relevo propio (`src/main/actualizacion/relevoMac.ts`): baja el .zip con sha512
-# obligatorio y lo sustituye con un guion `sh` desprendido. Por eso el .zip es obligatorio.
-#
-# CON DEVELOPER ID bastaría con quitar `identity: '-'`, poner `hardenedRuntime: true` y
-# `notarize: true`, y añadir el derecho `com.apple.security.cs.disable-library-validation`
-# (el proceso de sesión y `tdb` cargan las dylibs del Instant Client, firmadas por Oracle).
-afterSign: scripts/firmarMac.mjs
+# La firma ad-hoc deja un sello válido para iterar sin credenciales. Con `identity: null`
+# quedaría el sello de Electron sobre los recursos modificados y macOS lo rechazaría.
+# `release:mac` usa electron-builder.mac-publicada.yml y exige Developer ID y notarización.
+# El relevo propio necesita el ZIP verificado para sustituir la aplicación.
+afterSign: scripts/comprobarFirmaMac.mjs
 # Solo actúa en Linux: ver la sección `linux`.
 afterPack: scripts/lanzadorLinux.mjs
 mac:
@@ -202,10 +180,6 @@ mac:
       role: Editor
       rank: Owner
       icon: tessera
-  # Con ad-hoc no hay notarización posible, y dejarlo implícito hace que el build
-  # falle con un error de Apple en vez de con una decisión nuestra. `hardenedRuntime`
-  # apagado por lo mismo: ad-hoc + hardened exige entitlements de library-validation
-  # (electron-builder avisa) y no compra nada sin Developer ID.
   notarize: false
   hardenedRuntime: false
   extendInfo:
@@ -217,9 +191,6 @@ mac:
     #
     # NO ES COSMÉTICO: hasta que se concede, un `stat` sobre la carpeta del proyecto
     # falla con EPERM (el árbol no abre nada y `pruneMissingProjects` lo da por perdido).
-    #
-    # Con firma ad-hoc el permiso SE PIERDE AL ACTUALIZAR: TCC lo ata a la firma, y cada
-    # build tiene otro cdhash. Con Developer ID la identidad sería estable.
     NSDocumentsFolderUsageDescription: >-
       Tessera necesita acceso para abrir los proyectos que tengas en Documentos.
     NSDesktopFolderUsageDescription: >-
@@ -230,6 +201,8 @@ mac:
       Tessera necesita acceso para abrir proyectos guardados en discos externos.
     NSNetworkVolumesUsageDescription: >-
       Tessera necesita acceso para abrir proyectos guardados en unidades de red.
+    NSAppleEventsUsageDescription: >-
+      Tessera necesita permiso para que los scripts que ejecute en sus terminales puedan controlar otras aplicaciones.
     # «ABRIR CON TESSERA» EN EL FINDER — la mitad de macOS de lo que en Windows son las
     # claves de `HKCU\Software\Classes`.
     #

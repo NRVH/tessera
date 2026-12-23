@@ -86,6 +86,47 @@ function main(): void {
     check('undefined sin contraseña guardada: sigue sin', !('secretEnc' in r4), 'sin clave')
   }
 
+  hr('(1b) El secreto guardado solo sobrevive si es de la misma clase (cuenta frente a secreto de cliente)')
+  {
+    // SQL Server con cada autenticación; el formulario manda la misma conexión con otra.
+    const sqlserver = (autenticacion: ConexionPersistida['autenticacion'], extra: Partial<ConexionPersistida> = {}): Partial<ConexionPersistida> => ({
+      motor: 'sqlserver',
+      port: 1433,
+      database: 'ventas',
+      user: 'ana',
+      autenticacion,
+      ...(autenticacion === 'ntlm' ? { dominio: 'EMPRESA' } : {}),
+      tls: { cifrar: true, confiarCertificado: false },
+      ...extra
+    })
+    const guardado = (a: ConexionPersistida['autenticacion']): ConexionPersistida => ({ ...previo(), ...sqlserver(a), driverId: null })
+    const transiciones: Array<[ConexionPersistida['autenticacion'], ConexionPersistida['autenticacion'], boolean]> = [
+      ['sql', 'entraPrincipal', false],
+      ['entraPrincipal', 'sql', false],
+      ['ntlm', 'entraPrincipal', false],
+      ['sql', 'ntlm', true],
+      ['ntlm', 'sql', true],
+      [undefined, 'entraPrincipal', false],
+      ['entraPrincipal', 'entraPrincipal', true]
+    ]
+    for (const [antes, despues, conserva] of transiciones) {
+      const sinNuevo = conservarAlEditar(guardado(antes), delFormulario(sqlserver(despues)))
+      check(
+        `${antes ?? '(ausente)'} → ${despues} sin secreto nuevo: ${conserva ? 'conserva el guardado' : 'NO lo conserva y la verificación cae'}`,
+        conserva
+          ? sinNuevo.secretEnc === 'CIFRADA-VIEJA'
+          : !('secretEnc' in sinNuevo) && !('verificadaEn' in sinNuevo),
+        JSON.stringify({ secretEnc: sinNuevo.secretEnc ?? null, verificadaEn: sinNuevo.verificadaEn ?? null })
+      )
+      const conNuevo = conservarAlEditar(guardado(antes), delFormulario(sqlserver(despues, { secretEnc: 'CIFRADA-NUEVA' })), 'nuevo')
+      check(`${antes ?? '(ausente)'} → ${despues} con secreto nuevo: queda el nuevo`, conNuevo.secretEnc === 'CIFRADA-NUEVA', String(conNuevo.secretEnc))
+    }
+    const rara = conservarAlEditar({ ...guardado('sql'), autenticacion: 'kerberos' as unknown as 'sql' }, delFormulario(sqlserver('sql')))
+    check('una autenticación guardada que no se reconoce: no se sabe para qué era el secreto, no se conserva', !('secretEnc' in rara), String(rara.secretEnc))
+    const aOtroMotor = conservarAlEditar(guardado('entraPrincipal'), delFormulario())
+    check('de Entra a un motor sin autenticación que elegir (= contraseña de cuenta): no se conserva', !('secretEnc' in aOtroMotor), String(aOtroMotor.secretEnc))
+  }
+
   hr('(2) driverId (regla original: host y puerto)')
   {
     check('mismo host y puerto: se conserva', conservarAlEditar(previo(), delFormulario({ alias: 'otro', user: 'X' })).driverId === 'oracle-ic-19', 'oracle-ic-19')

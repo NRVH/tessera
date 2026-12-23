@@ -4,12 +4,12 @@
 // alta con «Confiar en el certificado» autofirmado, el árbol con y sin base fija (nivel
 // «Bases» y `FIJAR_BASES`), abrir una tabla, un lote T-SQL con dos conjuntos y un PRINT,
 // `USE`, Tx Manual, la casilla de solo lectura (limita a `tdb`, no al usuario) y un bloqueo
-// con «Leer sin esperar». Sin Docker o sin la imagen se salta (2,3 GB; no se descarga).
-// La imagen es x86-64: en Apple Silicon corre con Rosetta (`TESSERA_E2E_MSSQL_IMAGEN`
-// fija otra etiqueta si hace falta). En serie y compartiendo app.
+// con «Leer sin esperar». Sin Docker o sin la imagen se salta (2,3 GB; no se descarga); la imagen
+// es x86-64 (en Apple Silicon, Rosetta; `TESSERA_E2E_MSSQL_IMAGEN` fija otra etiqueta). En serie y
+// compartiendo app; antes, sin servidor, el formulario con Microsoft Entra y su secreto guardado.
 // =============================================================================
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
@@ -23,6 +23,7 @@ import {
   crearProyecto,
   desplegar,
   ejecutarTodoSeleccionado,
+  elegirDelMenu,
   esperarFinEjecucion,
   fila,
   filaTras,
@@ -158,6 +159,202 @@ async function arrancarSqlServer(): Promise<Arranque> {
 
 test.describe.configure({ mode: 'serial' })
 
+/** Los datos sembrados de un perfil sin sandbox con un proyecto abierto en modo nativo. */
+function sembrarPerfil(datos: string, proyecto: string): void {
+  writeFileSync(join(datos, 'profiles.json'), PERFILES_SIN_SANDBOX)
+  writeFileSync(
+    join(datos, 'workspace-state.json'),
+    JSON.stringify({
+      version: 1,
+      activeProfileId: PERFIL,
+      byProfile: {
+        [PERFIL]: {
+          openProjects: [{ projectHostPath: proyecto, name: 'proyecto-sqlserver', estado: 'active' }],
+          activePath: proyecto
+        }
+      },
+      settings: { defaultProjectMode: 'windows', windowsModeProjects: [`${PERFIL}|${proyecto}`] }
+    })
+  )
+}
+
+const TEXTOS_ENTRA = {
+  es: {
+    bases: 'Bases de datos',
+    nueva: 'Nueva conexión',
+    opcion: 'Microsoft Entra (entidad de servicio)',
+    usuarioEntra: 'Id. de aplicación (cliente)',
+    contrasenaEntra: 'Secreto de cliente',
+    usuario: 'Usuario',
+    contrasena: 'Contraseña',
+    cifrar: 'Cifrar la conexión',
+    confiar: 'Confiar en el certificado del servidor',
+    cancelar: 'Cancelar'
+  },
+  en: {
+    bases: 'Databases',
+    nueva: 'New connection',
+    opcion: 'Microsoft Entra (service principal)',
+    usuarioEntra: 'Application (client) ID',
+    contrasenaEntra: 'Client secret',
+    usuario: 'User',
+    contrasena: 'Password',
+    cifrar: 'Encrypt the connection',
+    confiar: 'Trust the server certificate',
+    cancelar: 'Cancel'
+  }
+}
+
+/** Lo que desborda o queda cortado en el diálogo (vacío si nada): la página, el cuerpo, las filas, los campos y sus etiquetas. */
+function desbordesDelDialogo(dialogo: Locator): Promise<string[]> {
+  return dialogo.evaluate((el) => {
+    const problemas: string[] = []
+    const raiz = document.documentElement
+    if (raiz.scrollWidth !== raiz.clientWidth) problemas.push(`la página: ${raiz.scrollWidth} ≠ ${raiz.clientWidth}`)
+    const caja = el.getBoundingClientRect()
+    if (caja.left < 0 || caja.right > window.innerWidth + 0.5) problemas.push(`el diálogo se sale: ${caja.left}–${caja.right} de ${window.innerWidth}`)
+    for (const x of Array.from(el.querySelectorAll<HTMLElement>('.dbc-cuerpo, .dbc-fila, .dbc-campo, .dbc-etiqueta, .dbc-cifrado, .ajustes-fila-etiqueta'))) {
+      if (x.scrollWidth !== x.clientWidth) problemas.push(`${x.className} "${(x.textContent ?? '').slice(0, 40)}": ${x.scrollWidth} ≠ ${x.clientWidth}`)
+    }
+    const cuerpo = el.querySelector<HTMLElement>('.dbc-cuerpo')?.getBoundingClientRect()
+    for (const campo of Array.from(el.querySelectorAll<HTMLElement>('.dbc-campo'))) {
+      const r = campo.getBoundingClientRect()
+      if (cuerpo && r.width > 0 && (r.left < cuerpo.left - 0.5 || r.right > cuerpo.right + 0.5)) problemas.push(`campo fuera del cuerpo: ${campo.textContent?.slice(0, 40)}`)
+    }
+    return problemas
+  })
+}
+
+// (E) EL FORMULARIO CON MICROSOFT ENTRA, sin servidor: la opción, las etiquetas de la entidad de
+// servicio, el dominio que no sale y el cifrado fijado en cifrar y verificar (sus interruptores
+// apagados), en la ventana mínima y en una grande, en español y en inglés.
+for (const idioma of ['es', 'en'] as const) {
+  test(`(E) formulario: Microsoft Entra como entidad de servicio (${idioma})`, async () => {
+    test.setTimeout(120_000)
+    const t = TEXTOS_ENTRA[idioma]
+    const agente = montarAgenteFalso()
+    const proyecto = crearProyecto(agente.raiz)
+    let sesion: SesionTessera | null = null
+    try {
+      sesion = await abrirTessera({ ...agente.env, TESSERA_FORZAR_IDIOMA: idioma }, { sembrar: (datos) => sembrarPerfil(datos, proyecto) })
+      const ventana = sesion.ventana
+      await expect(ventana.locator('.tabs-projects .project-tab')).toHaveCount(1, { timeout: 30_000 })
+      await aLaVista(ventana)
+      await ventana.locator(`.activity-item[title="${t.bases}"]`).click()
+      await expect(ventana.locator('.db-area:not(.hidden)')).toBeVisible()
+      await ventana.locator(`.db-arbol button[aria-label="${t.nueva}"]`).first().click()
+      const d = ventana.locator('.db-conexion-modal')
+      await expect(d).toBeVisible()
+      await d.locator('.dbc-motor-control select').selectOption('sqlserver')
+      const cifrar = d.getByRole('switch', { name: t.cifrar, exact: true })
+      const confiar = d.getByRole('switch', { name: t.confiar })
+      // Con "Confiar" marcado antes: elegir Entra lo devuelve a verificar.
+      await confiar.click()
+      await expect(confiar).toHaveAttribute('aria-checked', 'true')
+      const selector = d.locator('select[data-campo="autenticacion"]')
+      await expect(selector.locator('option[value="entraPrincipal"]')).toHaveText(t.opcion)
+      await selector.selectOption('entraPrincipal')
+      await expect(d.locator('[data-campo="dominio"]'), 'sin dominio').toHaveCount(0)
+      await expect(d.locator('label.dbc-campo', { has: ventana.locator('[data-campo="user"]') }).locator('.dbc-etiqueta')).toHaveText(t.usuarioEntra)
+      await expect(d.locator('label.dbc-campo', { has: ventana.locator('.dbc-pass') }).locator('.dbc-etiqueta')).toHaveText(t.contrasenaEntra)
+      await expect(cifrar).toHaveAttribute('aria-checked', 'true')
+      await expect(cifrar).toBeDisabled()
+      await expect(confiar).toHaveAttribute('aria-checked', 'false')
+      await expect(confiar).toBeDisabled()
+      await d.locator('[data-campo="host"]').fill('ejemplo.datawarehouse.fabric.microsoft.com')
+      await d.locator('[data-campo="user"]').fill('1a2b3c4d-1111-4222-8333-944455566677')
+      for (const [ancho, alto] of [[900, 620], [1600, 1000]] as const) {
+        await sesion.app.evaluate(({ BrowserWindow }, [a, h]) => {
+          const w = BrowserWindow.getAllWindows()[0]
+          w.unmaximize()
+          w.setSize(a, h)
+        }, [ancho, alto])
+        await ventana.waitForTimeout(400)
+        await selector.scrollIntoViewIfNeeded()
+        expect(await desbordesDelDialogo(d), `nada desborda ni queda cortado a ${ancho}×${alto}`).toEqual([])
+      }
+      // Volver a un login del servidor: las etiquetas de siempre y el cifrado otra vez editable.
+      await selector.selectOption('sql')
+      await expect(d.locator('label.dbc-campo', { has: ventana.locator('[data-campo="user"]') }).locator('.dbc-etiqueta')).toHaveText(t.usuario)
+      await expect(d.locator('label.dbc-campo', { has: ventana.locator('.dbc-pass') }).locator('.dbc-etiqueta')).toHaveText(t.contrasena)
+      await expect(cifrar).toBeEnabled()
+      await expect(confiar).toBeEnabled()
+      await d.getByRole('button', { name: t.cancelar, exact: true }).click()
+      await expect(d).toHaveCount(0)
+    } finally {
+      await sesion?.cerrar()
+      await borrarTemporal(agente.raiz)
+    }
+  })
+}
+
+// (F) EL SECRETO GUARDADO SOLO VALE PARA SU CLASE, sin servidor: al pasar de un usuario de SQL Server
+// a Entra el campo deja de decir "(sin cambios)" y avisa de que no hay contraseña; al volver, lo de
+// antes; y guardar con Entra sin escribir el secreto deja la conexión sin él.
+test('(F) cambiar a Entra no reutiliza la contraseña guardada', async () => {
+  test.setTimeout(120_000)
+  const agente = montarAgenteFalso()
+  const proyecto = crearProyecto(agente.raiz)
+  let sesion: SesionTessera | null = null
+  try {
+    sesion = await abrirTessera(agente.env, { sembrar: (datos) => sembrarPerfil(datos, proyecto) })
+    const ventana = sesion.ventana
+    await expect(ventana.locator('.tabs-projects .project-tab')).toHaveCount(1, { timeout: 30_000 })
+    const alias = 'MSSQL-CLASE'
+    const creada = await ventana.evaluate(
+      (a) =>
+        window.tessera.db.crearConexion({
+          profileId: 'personal',
+          alias: a,
+          motor: 'sqlserver',
+          host: 'sql.ejemplo.invalid',
+          port: 1433,
+          user: 'ana',
+          password: 'clave-de-ejemplo',
+          readonly: true,
+          autenticacion: 'sql',
+          tls: { cifrar: true, confiarCertificado: false }
+        }),
+      alias
+    )
+    expect(creada.tieneSecreto).toBe(true)
+    await aLaVista(ventana)
+    await ventana.locator('.activity-item[title="Bases de datos"]').click()
+    const conexion = fila(ventana, 'conexion', alias)
+    await expect(conexion).toHaveCount(1)
+    await conexion.click({ button: 'right' })
+    await elegirDelMenu(ventana, 'Editar conexión…')
+    const d = ventana.locator('.db-conexion-modal')
+    await expect(d).toBeVisible()
+    const secreto = d.locator('.dbc-pass input')
+    const aviso = d.getByText('Sin contraseña guardada.')
+    const selector = d.locator('select[data-campo="autenticacion"]')
+    await expect(secreto).toHaveAttribute('placeholder', '(sin cambios)')
+    await expect(aviso).toHaveCount(0)
+    await secreto.fill('escrita-para-sql')
+    await selector.selectOption('entraPrincipal')
+    await expect(secreto, 'lo escrito para la otra clase se vacía').toHaveValue('')
+    await expect(secreto, 'el guardado ya no vale').not.toHaveAttribute('placeholder', '(sin cambios)')
+    await expect(aviso).toBeVisible()
+    await selector.selectOption('sql')
+    await expect(secreto, 'de vuelta: lo de antes').toHaveAttribute('placeholder', '(sin cambios)')
+    await expect(aviso).toHaveCount(0)
+    await selector.selectOption('entraPrincipal')
+    await d.locator('[data-campo="user"]').fill('1a2b3c4d-1111-4222-8333-944455566677')
+    await d.locator('button[type="submit"]').click()
+    await expect
+      .poll(
+        () =>
+          ventana.evaluate(async (a) => (await window.tessera.db.listar('personal')).find((c) => c.alias === a) ?? null, alias),
+        { timeout: 15_000 }
+      )
+      .toMatchObject({ autenticacion: 'entraPrincipal', tieneSecreto: false })
+  } finally {
+    await sesion?.cerrar()
+    await borrarTemporal(agente.raiz)
+  }
+})
+
 /** La conexión del perfil por su alias, leída del main. */
 async function conexionPorAlias(
   ventana: Page,
@@ -190,25 +387,7 @@ test.describe('explorador de BD: SQL Server', () => {
     const agente = montarAgenteFalso()
     falso = agente
     const proyecto = crearProyecto(agente.raiz)
-    s = await abrirTessera(agente.env, {
-      sembrar: (datos) => {
-        writeFileSync(join(datos, 'profiles.json'), PERFILES_SIN_SANDBOX)
-        writeFileSync(
-          join(datos, 'workspace-state.json'),
-          JSON.stringify({
-            version: 1,
-            activeProfileId: PERFIL,
-            byProfile: {
-              [PERFIL]: {
-                openProjects: [{ projectHostPath: proyecto, name: 'proyecto-sqlserver', estado: 'active' }],
-                activePath: proyecto
-              }
-            },
-            settings: { defaultProjectMode: 'windows', windowsModeProjects: [`${PERFIL}|${proyecto}`] }
-          })
-        )
-      }
-    })
+    s = await abrirTessera(agente.env, { sembrar: (datos) => sembrarPerfil(datos, proyecto) })
     await s.app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows()[0]
       w.unmaximize()

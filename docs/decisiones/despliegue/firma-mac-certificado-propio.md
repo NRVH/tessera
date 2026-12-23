@@ -1,6 +1,6 @@
 # En macOS la app se firma con un certificado propio de Tessera, el mismo en todas las versiones, para que el sistema no la trate como otra app al actualizar
 
-- **Estado:** vigente (puente hasta tener Developer ID de Apple)
+- **Estado:** sustituida por [despliegue/firma-mac-developer-id.md](firma-mac-developer-id.md)
 - **Ámbito:** `scripts/firmarMac.mjs` (gancho `afterSign`), `electron-builder.yml`, `.github/workflows/release.yml` (trabajo de macOS)
 
 ## Contexto
@@ -16,9 +16,8 @@ pierde; solo vuelve al quitar la app de la lista y añadirla de nuevo.
 ## Decisión
 
 - electron-builder sigue firmando ad-hoc (`identity: '-'`) y el gancho `afterSign` vuelve a firmar el
-  `.app` entero con el certificado autofirmado de Tessera (RSA 3072, válido hasta 2056, huella
-  SHA-1 `4E4C715CC9E361144F6C348068D6C82474309460`), ANTES de que se generen el `.dmg` y el `.zip`. El
-  requisito pasa a ser `identifier "com.noe.tessera" and certificate root = H"4e4c…"`, igual en todas
+  `.app` entero con el certificado autofirmado de Tessera antes de generar el `.dmg` y el `.zip`.
+  El requisito combina el identificador de la app y la huella de ese certificado, igual en todas
   las versiones. No se usa `mac.identity` con el nombre del certificado porque electron-builder solo
   acepta identidades de confianza (`find-identity -v`) y un autofirmado no lo es.
 - El gancho firma solo si `TESSERA_FIRMA_MAC_LLAVERO` apunta a un llavero con el certificado; si no,

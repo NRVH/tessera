@@ -534,6 +534,9 @@ try {
     const tope = resultadoPrueba({ codigo: null, salida: '', errores: '', agotado: true }, base)
     check('(d6) 0 conecta; sin el secreto necesario, un rechazo solo dice que se llegó; con él, es autenticación', ok.ok && !ok.soloAlcance && alcance.ok && alcance.soloAlcance && !auth.ok && auth.motivo === 'ssh-autenticacion', `${j(ok.ok)} ${j(alcance)} ${j(!auth.ok && auth.motivo)}`)
     check('(d7) el tope de tiempo es su propio motivo', !tope.ok && tope.motivo === 'tiempo', j(tope))
+    const rechazoSalto = 'clave@127.0.0.1: Permission denied (publickey).'
+    const porSalto = resultadoPrueba({ codigo: 255, salida: '', errores: `${rechazoSalto}\r\nConnection closed by UNKNOWN port 65535\r\n`, agotado: false }, { ...base, soloAlcance: true })
+    check('(d6b) rechaza el bastión: no se llegó al destino, y el detalle dice quién rechazó', !porSalto.ok && porSalto.motivo === 'ssh-autenticacion' && porSalto.detalle === rechazoSalto, j(porSalto))
     const forzada = resultadoPrueba({ codigo: 1, salida: '', errores: 'This account is currently not available.\n', agotado: false }, base)
     const gitShell = resultadoPrueba({ codigo: 128, salida: '', errores: "fatal: unrecognized command 'exit 0'\n", agotado: false }, base)
     const sinLanzar = resultadoPrueba({ codigo: null, salida: '', errores: '', agotado: false }, base)

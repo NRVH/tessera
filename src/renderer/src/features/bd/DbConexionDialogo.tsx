@@ -135,6 +135,7 @@ function FormularioConexion({ v, enfocarContrasena }: { v: VistaConexion; enfoca
           borrador={borrador}
           usuarioInvalido={invalido('user')}
           pista={v.pistaCredencial}
+          secretoGuardado={v.secretoGuardado}
           enfocarContrasena={enfocarContrasena}
           verContrasena={e.verContrasena}
           setVerContrasena={e.setVerContrasena}

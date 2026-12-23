@@ -7,24 +7,14 @@
 // =============================================================================
 import type { SshConexion } from '../../shared/ssh-ipc.ts'
 import { textoParaAviso } from '../../shared/textoParaAviso.ts'
-import { REGLAS_SSH, fraseExcluidas, motivoNoLista, type CatalogoAgentes } from './catalogoAgentes.ts'
+import { REGLAS_SSH, avisoDeConexion, fraseExcluidas, type CatalogoAgentes } from './catalogoAgentes.ts'
 
 /** Cuántas conexiones se nombran como mucho: el aviso viaja en la línea de arranque, y el resto lo da `tssh ls`. */
 export const MAX_EN_AVISO = 30
 
-
-/** Lo que se dice de una conexión que aún no se puede usar. */
-function estadoDe(c: SshConexion): string {
-  const motivo = motivoNoLista(c)
-  const frase = c.metodo === 'clave' ? 'la frase de la clave' : 'la contraseña'
-  if (motivo === 'huella') return ', huella sin confirmar'
-  if (motivo === 'secreto-falta') return `, sin ${frase} guardada`
-  return motivo === 'secreto-ilegible' ? `, con ${frase} ilegible en este equipo` : ''
-}
-
 /** «alias» (usuario@host:puerto[, estado]). */
 function entrada(c: SshConexion): string {
-  return `«${textoParaAviso(c.alias)}» (${textoParaAviso(`${c.usuario}@${c.host}:${c.puerto}`)}${estadoDe(c)})`
+  return `«${textoParaAviso(c.alias)}» (${textoParaAviso(`${c.usuario}@${c.host}:${c.puerto}`)}${avisoDeConexion(c)})`
 }
 
 /** La lista de las disponibles, con un tope. */

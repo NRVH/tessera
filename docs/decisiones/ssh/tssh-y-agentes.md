@@ -20,11 +20,16 @@ de un argumento (impares, lo parte), no analiza un apóstrofo tipográfico y lee
   cuántas más, sin nombrarlas), `ssh.preparar`, `ssh.terminar` (revoca la ficha y clasifica un 255) y `ssh.diagnostico`. Una
   excluida contesta lo mismo que una que no existe.
 - La línea la decide `lineaSsh` en modo agente: huella estricta (solo equipos que ya aceptó una persona), `BatchMode` si no hay
-  secreto, sin redirecciones, `LocalCommand` ni terminal; scp con `-S` del ssh de su carpeta. Con secreto, una ficha del programa
-  de contraseñas de 120 s y 3 usos que solo viaja en el entorno del ssh lanzado, nunca en el del agente.
+  secreto legible, sin redirecciones, `LocalCommand` ni terminal; scp con `-S` del ssh de su carpeta. Una contraseña
+  ausente o ilegible impide conectar. Una clave con frase ausente o ilegible usa `BatchMode`: SSH puede autenticarse
+  con la clave cargada en el agente SSH del equipo y, si no puede, falla sin preguntar. Una clave PEM cifrada no entra
+  por el agente: no lleva la pública en claro y, con `IdentitiesOnly`, ssh no puede emparejarla, así que necesita su
+  frase guardada. Si hay algún secreto guardado
+  y legible, la ficha del programa de contraseñas (120 s y 3 usos por conexión) solo viaja en el entorno del ssh lanzado.
 - Cada petición mira solo el perfil de su sesión (`ConexionesSsh.listar(perfil)`).
 - Una conexión con bastión salta por él aunque el bastión no esté disponible para los agentes, con su huella confirmada y su
-  secreto; nunca abre sus túneles (`tuneles-y-bastiones.md`).
+  credencial; nunca abre sus túneles (`tuneles-y-bastiones.md`). Cada salto aplica la misma regla: una clave sin frase
+  legible puede usar el agente SSH aunque otro miembro de la cadena necesite el programa de contraseñas.
 - Códigos propios, antes de conectar: 2 uso, 3 puente, 4 alias, 5 huella, 6 no se puede usar, 124 tope. Si la orden corre, el suyo.
 - Aviso de arranque, en nativo y en Docker: el de bases tal cual (prefijo exacto) y detrás el de SSH; lo que sigue
   (reglas, documentos, búsqueda, delegación) y su orden, en `agentes/contexto-de-los-agentes.md`. Va con los textos

@@ -13,6 +13,8 @@ import {
   autenticacionDe,
   descriptor,
   esAutenticacion,
+  exigeCifradoVerificado,
+  mismaClaseDeSecreto,
   pideDominio,
   pideUsuarioYClave,
   tlsDeConexion,
@@ -227,11 +229,11 @@ export function borradorDesde(c: ConexionBd): BorradorConexion {
 
 /**
  * Cambia el motor y resetea el puerto al suyo. El cifrado pasa al del motor nuevo si el que
- * había era el implícito del anterior.
+ * había era el implícito del anterior, y al verificado si la autenticación elegida lo exige ahí.
  */
 export function cambiarMotor(b: BorradorConexion, motor: DbMotor): BorradorConexion {
   if (b.motor === motor) return b
-  const tls = mismoTls(b.tls, tlsImplicito(b.motor, b.srv)) ? tlsImplicito(motor, b.srv) : b.tls
+  const tls = tlsSegunAutenticacion(motor, b.autenticacion, mismoTls(b.tls, tlsImplicito(b.motor, b.srv)) ? tlsImplicito(motor, b.srv) : b.tls)
   // La topología de Redis no pasa a otro motor: ahí escondería la base y cambiaría el puerto.
   return { ...b, ...deTopologia(undefined), motor, port: descriptorDe(motor).puertoPorDefecto ?? 0, tls }
 }
@@ -252,6 +254,43 @@ export function conSrv(b: BorradorConexion, srv: boolean): BorradorConexion {
   if (b.srv === srv) return b
   const tls = mismoTls(b.tls, tlsImplicito(b.motor, b.srv)) ? tlsImplicito(b.motor, srv) : b.tls
   return { ...b, srv, tls, port: srv ? puertoConSrv(b) : b.port }
+}
+
+/**
+ * Cambia la autenticación. Una que exige verificar el certificado deja el cifrado en cifrar y
+ * verificar, y el formulario apaga sus interruptores mientras siga elegida (`campoDeshabilitado`).
+ * Si cambia la clase del secreto (`claseDeSecreto`), lo escrito se vacía: era para la otra.
+ */
+export function conAutenticacion(b: BorradorConexion, autenticacion: DbAutenticacion): BorradorConexion {
+  if (b.autenticacion === autenticacion) return b
+  const otraClase = !mismaClaseDeSecreto(autenticacionQueViaja(b), autenticacionQueViaja({ ...b, autenticacion }))
+  return {
+    ...b,
+    autenticacion,
+    tls: tlsSegunAutenticacion(b.motor, autenticacion, b.tls),
+    password: otraClase ? (b.id === undefined ? '' : undefined) : b.password
+  }
+}
+
+/** La autenticación que viaja con el motor del borrador; ausente (= 'sql') si el motor no la declara. */
+function autenticacionQueViaja(b: Pick<BorradorConexion, 'motor' | 'autenticacion'>): DbAutenticacion | undefined {
+  return usaOpcional(descriptor(b.motor), 'autenticacion') ? b.autenticacion : undefined
+}
+
+/**
+ * ¿Sigue valiendo el secreto guardado con lo elegido ahora? En una edición, si la autenticación es de
+ * la misma clase de secreto que la guardada (la regla de `conservarAlEditar` del main): si no, guardar
+ * sin escribirlo deja la conexión sin él, y el formulario lo dice en vez de "(sin cambios)".
+ */
+export function sirveSecretoGuardado(b: BorradorConexion, original: BorradorConexion | null): boolean {
+  if (b.id === undefined || original === null) return false
+  return mismaClaseDeSecreto(autenticacionQueViaja(original), autenticacionQueViaja(b))
+}
+
+/** El cifrado con esa autenticación en ese motor: cifrar y verificar si ella lo exige; si no, `tls` tal cual. */
+function tlsSegunAutenticacion(motor: DbMotor, autenticacion: DbAutenticacion, tls: DbTls): DbTls {
+  const fijado = usaOpcional(descriptor(motor), 'autenticacion') && exigeCifradoVerificado(autenticacion)
+  return fijado ? { cifrar: true, confiarCertificado: false } : tls
 }
 
 /**

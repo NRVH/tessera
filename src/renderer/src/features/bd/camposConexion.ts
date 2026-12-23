@@ -13,6 +13,7 @@ import {
   IDS_MOTORES,
   autenticacionDe,
   descriptor,
+  exigeCifradoVerificado,
   pideDominio,
   pideUsuarioYClave,
   porMotor,
@@ -36,6 +37,7 @@ export type {
 } from './camposConexionTipos.ts'
 export {
   etiquetaConfiarCertificado,
+  etiquetasCredenciales,
   presentaciones,
   placeholderCredencial,
   proponeConfiarCertificado
@@ -158,11 +160,18 @@ export function avisoTopologiaRedis(v: ValoresConexion): string | null {
 
 /**
  * ¿Se pinta este campo APAGADO con estos valores? El puerto con SRV marcado, en un motor
- * que lo declara: el driver no lo admite, pero el main lo sigue exigiendo.
+ * que lo declara: el driver no lo admite, pero el main lo sigue exigiendo. El cifrado con una
+ * autenticación que exige verificarlo (`conAutenticacion` ya lo dejó en cifrar y verificar).
  */
-export function campoDeshabilitado(campo: CampoFormulario, v: Pick<ValoresConexion, 'motor' | 'srv'>): boolean {
+export function campoDeshabilitado(campo: CampoFormulario, v: Pick<ValoresConexion, 'motor' | 'srv' | 'autenticacion'>): boolean {
   if (campo === 'port') return v.srv === true && usaOpcional(descriptor(v.motor), 'srv')
+  if (campo === 'tls') return cifradoFijadoPorAutenticacion(v)
   return false
+}
+
+/** ¿Fija la autenticación elegida el cifrado (cifrar y verificar), en un motor que la declara? */
+export function cifradoFijadoPorAutenticacion(v: Pick<ValoresConexion, 'motor' | 'autenticacion'>): boolean {
+  return usaOpcional(descriptor(v.motor), 'autenticacion') && exigeCifradoVerificado(autenticacionDe(v.autenticacion))
 }
 
 /** Los campos de TEXTO del motor que llevan validación en vivo (`validar`), de todas sus filas. */

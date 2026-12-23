@@ -20,6 +20,7 @@ import { AVISO_HISTORIAL, briefingCompuesto } from '../agentes/briefingCompuesto
 import { construirComandoLanzamientoAgenteNativo } from '../agentes/lineaArranqueAgente.ts'
 import { textoParaAviso } from '../../shared/textoParaAviso.ts'
 import { MAX_EN_AVISO, briefingSsh } from './briefingSsh.ts'
+import { bloqueAgenteTerminal } from './bloqueAgenteTerminal.ts'
 import { buscarDisponible, catalogoAgentes } from './catalogoAgentes.ts'
 import type { ContextoEfectivo } from '../../shared/contexto.ts'
 
@@ -84,11 +85,22 @@ try {
       conexion({ alias: 'web', usuario: 'root', host: '10.0.0.5' }),
       conexion({ alias: `nas ${APOSTROFO}casa${APOSTROFO}`, metodo: 'contrasena', tieneSecreto: true, grupoId: 'g1' }),
       conexion({ alias: 'nueva', huellaServidor: [] }),
-      conexion({ alias: 'sin clave', metodo: 'contrasena', tieneSecreto: false })
+      conexion({ alias: 'sin clave', metodo: 'contrasena', tieneSecreto: false }),
+      conexion({ alias: 'clave sin frase', metodo: 'clave', clave: { nombre: 'inventada', tipo: 'Ed25519', cifrada: true } }),
+      conexion({ alias: 'clave ilegible', metodo: 'clave', clave: { nombre: 'inventada', tipo: 'Ed25519', cifrada: true }, tieneSecreto: true, secretoIlegible: true })
     ]
     const excluidas = [conexion({ alias: 'Servidor secreto', disponibleAgentes: false }), conexion({ alias: 'otra oculta', disponibleAgentes: false })]
     const ajena = conexion({ alias: 'de otro perfil', profileId: 'pb' })
-    const aviso = briefingSsh(catalogoAgentes(lista([...disponibles, ...excluidas, ajena]), 'pa')) ?? ''
+    const catalogo = catalogoAgentes(lista([...disponibles, ...excluidas, ajena]), 'pa')
+    const aviso = briefingSsh(catalogo) ?? ''
+    const bloque = bloqueAgenteTerminal('Perfil de prueba', catalogo)
+    const depende = ': entra solo si el agente SSH del equipo tiene la clave'
+    for (const [alias, estado] of [['clave sin frase', 'sin la frase de la clave guardada'], ['clave ilegible', 'con la frase de la clave ilegible en este equipo']]) {
+      check(`(b13) aviso y CLAUDE.md muestran ${alias}`, [aviso, bloque].every((texto) =>
+        texto.split('\n').some((linea) => linea.includes(alias) && linea.includes(estado + depende))), estado)
+    }
+    check('(b14) aviso y CLAUDE.md animan a probar con el agente SSH', [aviso, bloque].every((texto) =>
+      texto.includes('si es la frase de una clave, prueba antes: puede entrar por el agente SSH del equipo')), 'regla')
     check('(b1) nombra las disponibles con su destino', aviso.includes('«web» (root@10.0.0.5:22)') && aviso.includes("«nas 'casa'»"), aviso.slice(0, 200))
     check('(b2) y dice cuál no está lista aún: huella sin confirmar o sin contraseña guardada', aviso.includes('«nueva» (admin@192.0.2.10:22, huella sin confirmar)') && aviso.includes('«sin clave» (admin@192.0.2.10:22, sin la contraseña guardada)'), 'estados')
     check('(b3) NI el nombre de las excluidas NI las de otro perfil: solo cuántas', !aviso.includes('Servidor secreto') && !aviso.includes('otra oculta') && !aviso.includes('de otro perfil') && aviso.includes('Hay 2 conexiones más de este perfil que el usuario no dejó disponibles'), 'excluidas')

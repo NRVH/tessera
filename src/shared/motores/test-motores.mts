@@ -26,6 +26,9 @@ import {
   etiquetasSqlDonde,
   familiaDe,
   listaLegible,
+  claseDeSecreto,
+  exigeCifradoVerificado,
+  mismaClaseDeSecreto,
   pideDominio,
   pideUsuarioYClave,
   porMotor,
@@ -1176,11 +1179,40 @@ function main(): void {
     check(`tieneNivelBases(${m}, base ${j(campoBase)}) = ${esperado}`, tieneNivelBases(MOTORES[m], { database: campoBase }) === esperado, '')
   }
   check(
-    "autenticación: 'sql' y 'ntlm' valen; 'kerberos', '', 'constructor' y null no",
-    esAutenticacion('sql') && esAutenticacion('ntlm') && !esAutenticacion('kerberos') && !esAutenticacion('') && !esAutenticacion('constructor') && !esAutenticacion(null),
+    "autenticación: 'sql', 'ntlm' y 'entraPrincipal' valen; 'kerberos', '', 'constructor' y null no",
+    esAutenticacion('sql') &&
+      esAutenticacion('ntlm') &&
+      esAutenticacion('entraPrincipal') &&
+      !esAutenticacion('kerberos') &&
+      !esAutenticacion('') &&
+      !esAutenticacion('constructor') &&
+      !esAutenticacion(null),
     ''
   )
-  check("autenticacionDe(ausente) = 'sql'; pideDominio: solo 'ntlm'", autenticacionDe(undefined) === 'sql' && autenticacionDe(null) === 'sql' && !pideDominio('sql') && pideDominio('ntlm'), '')
+  check(
+    "autenticacionDe(ausente) = 'sql'; pideDominio: solo 'ntlm'",
+    autenticacionDe(undefined) === 'sql' && autenticacionDe(null) === 'sql' && !pideDominio('sql') && pideDominio('ntlm') && !pideDominio('entraPrincipal'),
+    ''
+  )
+  check(
+    'clase del secreto: sql y ntlm, contraseña de cuenta; Entra, secreto de cliente; misma clase solo entre las de cuenta (ausente = sql, desconocida = ninguna)',
+    claseDeSecreto('sql') === 'contrasenaCuenta' &&
+      claseDeSecreto('ntlm') === 'contrasenaCuenta' &&
+      claseDeSecreto('entraPrincipal') === 'secretoCliente' &&
+      mismaClaseDeSecreto('sql', 'ntlm') &&
+      mismaClaseDeSecreto(undefined, 'ntlm') &&
+      mismaClaseDeSecreto('entraPrincipal', 'entraPrincipal') &&
+      !mismaClaseDeSecreto('sql', 'entraPrincipal') &&
+      !mismaClaseDeSecreto('entraPrincipal', undefined) &&
+      !mismaClaseDeSecreto('kerberos', 'kerberos') &&
+      !mismaClaseDeSecreto('sql', 'kerberos'),
+    ''
+  )
+  check(
+    "exigeCifradoVerificado: solo 'entraPrincipal' (el token viaja al servidor)",
+    exigeCifradoVerificado('entraPrincipal') && !exigeCifradoVerificado('sql') && !exigeCifradoVerificado('ntlm'),
+    ''
+  )
   const e6 = lanza(() => definirMotor(inventado({ obligatorios: ['alias', 'host', 'database'], faltaDestino: { database: 'X' }, opcionales: ['database'] })))
   check('definirMotor: un campo obligatorio Y opcional no construye', e6 !== null && e6.indexOf('obligatorio y opcional') >= 0, String(e6))
   const e7 = lanza(() => definirMotor(inventado({ opcionales: ['dominio'] })))
@@ -1194,6 +1226,7 @@ function main(): void {
     ['conUsuario', base, 'conUsuario', 'ana@srv:1433/ventas'],
     ['conUsuario con cuenta de dominio', { ...base, autenticacion: 'ntlm', dominio: 'DOMINIO' }, 'conUsuario', 'DOMINIO\\ana@srv:1433/ventas'],
     ['conUsuario: el dominio no cuenta con autenticación sql', { ...base, autenticacion: 'sql', dominio: 'DOMINIO' }, 'conUsuario', 'ana@srv:1433/ventas'],
+    ['conUsuario con entidad de servicio: el id de la aplicación tal cual', { ...base, autenticacion: 'entraPrincipal', user: '1a2b3c4d-1111-4222-8333-944455566677', dominio: 'X' }, 'conUsuario', '1a2b3c4d-1111-4222-8333-944455566677@srv:1433/ventas'],
     ['ls', base, 'ls', 'srv:1433/ventas'],
     ['ls sin base', { ...base, database: undefined }, 'ls', 'srv:1433/'],
     ['ls con instancia', { ...base, instancia: 'SQLEXPRESS' }, 'ls', 'srv\\SQLEXPRESS/ventas'],

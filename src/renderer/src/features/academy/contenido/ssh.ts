@@ -26,7 +26,7 @@ const es: Articulo = {
         {
           lista: [
             '**Contraseña**: Tessera la guarda cifrada con {almacenSecretos} y la proporciona al conectar. Si se deja vacía, la terminal la solicita.',
-            '**Archivo de clave**: un archivo `.pem` o una clave de OpenSSH. Tessera guarda una copia protegida y no modifica el original. Si la clave tiene frase, se guarda igual que una contraseña.',
+            '**Archivo de clave**: un archivo `.pem` o una clave de OpenSSH. Tessera guarda una copia protegida y no modifica el original. Puede guardar la frase igual que una contraseña. Si la clave está cargada en el agente SSH de su equipo, puede usarla en la terminal y con `tssh` sin guardar la frase, salvo un archivo `.pem` antiguo con frase, que para `tssh` la necesita guardada.',
             '**Claves del sistema**: usa {agenteClavesSsh} y las claves de su carpeta `.ssh`, igual que `ssh` en su propia terminal.'
           ]
         },
@@ -110,7 +110,7 @@ const en: Articulo = {
         {
           lista: [
             '**Password**: Tessera saves it encrypted with {almacenSecretos} and enters it when you connect. If you leave it empty, the terminal asks for it.',
-            '**Key file**: a `.pem` file or an OpenSSH key. Tessera keeps a protected copy and does not change the original. If the key has a passphrase, it is saved like a password.',
+            '**Key file**: a `.pem` file or an OpenSSH key. Tessera keeps a protected copy and does not change the original. You can save the passphrase like a password. If the key is loaded in your computer’s SSH agent, you can use it in the terminal and with `tssh` without saving the passphrase, except for an old `.pem` file with a passphrase, which `tssh` needs saved.',
             '**System keys**: uses {agenteClavesSsh} and the keys in your `.ssh` folder, just like `ssh` in your own terminal.'
           ]
         },

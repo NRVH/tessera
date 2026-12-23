@@ -292,7 +292,8 @@ try {
     const raiz = temporal('tessera-tssh-op-')
     const dirHuellas = path.join(raiz, 'ssh', 'huellas')
     mkdirSync(dirHuellas, { recursive: true })
-    const conexiones = new ConexionesSsh({ rutaRegistroSsh: path.join(raiz, 'ssh-connections.json'), dirHuellas, dirClaves: path.join(raiz, 'ssh', 'claves'), cifrado: cifradoFalso, log: () => {} })
+    const cifrado = { ...cifradoFalso, cifrar: (p: string) => p === 'ilegible' ? Buffer.from(p) : cifradoFalso.cifrar(p) }
+    const conexiones = new ConexionesSsh({ rutaRegistroSsh: path.join(raiz, 'ssh-connections.json'), dirHuellas, dirClaves: path.join(raiz, 'ssh', 'claves'), cifrado, log: () => {} })
     const web = conexiones.crear(entrada('web'))
     const nas = conexiones.crear(entrada(`nas ${String.fromCharCode(0x2019)}casa${String.fromCharCode(0x2019)}`, { metodo: 'contrasena', usuario: 'pruebas', secreto: 'secreto-de-prueba' }))
     const oculta = conexiones.crear(entrada('oculta', { disponibleAgentes: false }))
@@ -315,6 +316,8 @@ try {
     const dirSsh = esWindows() ? 'C:\\Windows\\System32\\OpenSSH' : '/usr/bin'
     const binarios: BinariosSsh = { ssh: { exe: path.join(dirSsh, esWindows() ? 'ssh.exe' : 'ssh'), args: [] }, scp: path.join(dirSsh, esWindows() ? 'scp.exe' : 'scp'), sshKeygen: null, origen: 'sistema', aviso: null, dePrueba: false }
     const auditadas: string[] = []
+    const configSaltos = crearConfigSaltos(path.join(raiz, 'ssh', 'saltos'))
+    let configBastion = ''
     new PuenteTssh({
       puerta: puente,
       listar: () => conexiones.listar(),
@@ -328,7 +331,10 @@ try {
       programaAskpass: programa,
       nombrePerfil: (id) => (id === 'pa' ? 'Perfil A' : undefined),
       auditar: (l) => auditadas.push(l),
-      configSaltos: crearConfigSaltos(path.join(raiz, 'ssh', 'saltos')),
+      configSaltos: { ...configSaltos, escribir: (ruta, contenido) => {
+        configBastion = contenido
+        configSaltos.escribir(ruta, contenido)
+      } },
       plataforma
     })
     // Escuchando, como cuando contesta a `tssh`: sin él, el programa de contraseñas no daría ninguna.
@@ -408,6 +414,134 @@ try {
 
     const env = entornoHijo({ PATH: 'C:\\Windows', Path2: 'x', TESSERA_DB_SESSION: 'tok', SSH_ASKPASS: 'otro' }, QUITAR_ENV_TSSH as string[], { PATH: 'C:\\askpass', TESSERA_SSH_TOKEN: 'ficha' })
     check('(d22) el entorno del hijo: sin la sesión ni el askpass heredado, con la ficha, y el PATH antepuesto', env.TESSERA_DB_SESSION === undefined && env.SSH_ASKPASS === undefined && env.TESSERA_SSH_TOKEN === 'ficha' && env.PATH === `C:\\askpass${path.delimiter}C:\\Windows`, j(env))
+
+    const archivo = { clave: { nombre: 'inventada', tipo: 'Ed25519', cifrada: true } }
+    const crearClave = (alias: string, extra: Partial<DatosEntradaConexionSsh> = {}) => {
+      const c = conexiones.crear(entrada(alias, { metodo: 'clave', ...extra }), archivo)
+      mkdirSync(path.dirname(conexiones.rutaClave(c.id)), { recursive: true })
+      writeFileSync(conexiones.rutaClave(c.id), 'copia simulada')
+      return c
+    }
+    const claveSinFrase = crearClave('clave sin frase')
+    const claveIlegible = crearClave('clave ilegible', { secreto: 'ilegible', saltoId: bastion.id })
+    const claveGuardada = crearClave('clave guardada', { secreto: 'frase inventada' })
+    crearClave('clave sin huella')
+    const claveIlegibleSola = crearClave('clave ilegible sola', { secreto: 'ilegible' })
+    const pwIlegible = conexiones.crear(entrada('contraseña ilegible', { metodo: 'contrasena', secreto: 'ilegible' }))
+    const pwTrasClave = conexiones.crear(entrada('contraseña tras clave', { metodo: 'contrasena', secreto: 'contraseña inventada', saltoId: claveSinFrase.id }))
+    for (const c of [claveSinFrase, claveIlegible, claveIlegibleSola, claveGuardada, pwIlegible, pwTrasClave]) confirmarHuella(conexiones, c.id, c.host, c.puerto)
+    const prepararClave = (alias: string, uso = 'run') => pedir(tokenA, 'ssh.preparar', { alias, uso })
+    const tiene = (p: Record<string, unknown>, opcion: string): boolean => Array.isArray(p.args) && p.args.includes(opcion)
+    for (const [c, estado] of [[claveSinFrase, 'falta'], [claveIlegibleSola, 'ilegible']] as const) {
+      for (const uso of ['run', 'cp', 'doctor']) {
+        const p = prepararClave(c.alias, uso)
+        check(`(d26) ${uso}, frase ${estado}: agente SSH sin preguntas ni ficha`, p.ok === true && p.ficha === null && j(p.env) === '{}' &&
+          ['BatchMode=yes', 'IdentitiesOnly=yes', 'StrictHostKeyChecking=yes'].every((o) => tiene(p, o)), String(p.error ?? p.ok))
+      }
+      const diagnostico = pedir(tokenA, 'ssh.diagnostico', { alias: c.alias })
+      check(`(d27) diagnóstico de frase ${estado}: la conexión puede probarse`, diagnostico.problema === null &&
+        (diagnostico.conexion as Record<string, unknown>)?.secreto === estado, j(diagnostico.problema))
+    }
+    const conFrase = prepararClave(claveGuardada.alias)
+    check('(d28) con frase guardada: ficha y una pregunta', conFrase.ok === true && typeof conFrase.ficha === 'string' &&
+      tiene(conFrase, 'NumberOfPasswordPrompts=1') && !tiene(conFrase, 'BatchMode=yes'), String(conFrase.ok))
+    check('(d29) contraseña ilegible: código 6', prepararClave(pwIlegible.alias).codigo === CODIGOS.noUsable, 'contraseña')
+    check('(d30) clave sin frase ni huella: código 5', prepararClave('clave sin huella').codigo === CODIGOS.huella, 'huella')
+
+    const preguntar = (p: Record<string, unknown>, prompt: string) => pedir(String(p.ficha), 'ssh.askpass', { prompt })
+    for (const [destino, clave, duena, secreto] of [
+      [pwTrasClave, claveSinFrase, pwTrasClave, 'contraseña inventada'],
+      [claveIlegible, claveIlegible, bastion, 'secreto-del-bastion']
+    ] as const) {
+      const p = prepararClave(destino.alias)
+      const claveEnDestino = destino.id === clave.id
+      check(`(d31) ${destino.alias}: solo la clave va en BatchMode`, p.ok === true && typeof p.ficha === 'string' &&
+        tiene(p, 'BatchMode=yes') === claveEnDestino && tiene(p, 'NumberOfPasswordPrompts=1') !== claveEnDestino &&
+        configBastion.includes(claveEnDestino ? 'NumberOfPasswordPrompts=1' : 'BatchMode=yes') &&
+        !configBastion.includes(claveEnDestino ? 'BatchMode=yes' : 'NumberOfPasswordPrompts=1'), String(p.error ?? p.ok))
+      const frase = preguntar(p, `Enter passphrase for key '${conexiones.rutaClave(clave.id)}': `)
+      const ajena = preguntar(p, "intruso@192.0.2.77's password: ")
+      const propia = preguntar(p, `${duena.usuario}@${duena.host}'s password: `)
+      check(`(d32) ${destino.alias}: da solo la contraseña propia y cancela la frase`, frase.error === 'cancelada' &&
+        ajena.error === 'cancelada' && propia.respuesta === secreto, j({ frase: frase.error, ajena: ajena.error, propia: propia.ok }))
+      pedir(tokenA, 'ssh.terminar', { ficha: p.ficha, alias: destino.alias, codigo: 0 })
+    }
+
+    // Las colas, como las deja ssh: la del destino acaba en su rechazo; la de un bastión, en el cierre del exterior.
+    type Quien = { usuario: string; host: string }
+    const delDestino = (c: Quien): string => `${c.usuario}@${c.host.toLowerCase()}: Permission denied (publickey).\r\n`
+    const delBastion = (c: Quien): string => `${delDestino(c)}Connection closed by UNKNOWN port 65535\r\n`
+    const sinNombre = 'Permission denied (publickey,password).\n'
+    const terminar = (alias: string, cola: string, ficha?: unknown, token = tokenA) => pedir(token, 'ssh.terminar', { alias, ficha, codigo: 255, cola })
+    const pista = (alias: string, cola: string, ficha?: unknown, token = tokenA) => String(terminar(alias, cola, ficha, token).pista)
+    const nombra = (p: string, alias: string): boolean => p.startsWith(`No se entró en "${alias}":`)
+
+    // La pista solo mira el catálogo: estas cadenas no necesitan huella.
+    const saltoClave = crearClave('salto clave', { usuario: 'salta', host: '192.0.2.30' })
+    const trasSalto = conexiones.crear(entrada('tras salto', { metodo: 'contrasena', secreto: 'contraseña inventada', host: 'destino.ejemplo', saltoId: saltoClave.id }))
+    const claveTrasSalto = crearClave('clave tras salto', { host: 'Equipo.Ejemplo', saltoId: saltoClave.id })
+    const gemela = conexiones.crear(entrada('gemela del salto', { metodo: 'contrasena', secreto: 'contraseña inventada', usuario: 'salta', host: '192.0.2.30', saltoId: saltoClave.id }))
+    const saltoGemelo = conexiones.crear(entrada('salto con contraseña', { metodo: 'contrasena', secreto: 'contraseña inventada', usuario: 'salta', host: '192.0.2.30', saltoId: saltoClave.id }))
+    const trasGemelos = conexiones.crear(entrada('tras dos saltos', { host: '10.0.0.9', saltoId: saltoGemelo.id }))
+
+    check('(d33) autenticación sin frase: pistas para la ausente, la ilegible y el bastión', [
+      nombra(pista('CLAVE SIN FRASE', delDestino(claveSinFrase)), 'clave sin frase'),
+      pista(claveSinFrase.alias, sinNombre).includes('su clave tiene frase, Tessera no la tiene guardada'),
+      pista(claveIlegibleSola.alias, delDestino(claveIlegibleSola)).includes('Tessera no la puede leer en este equipo'),
+      nombra(pista(pwTrasClave.alias, delBastion(claveSinFrase)), 'clave sin frase'),
+      pista(claveSinFrase.alias, sinNombre).includes('el servidor no la acepta o es un archivo PEM antiguo')
+    ].every(Boolean), 'pistas por alias')
+    const delSalto = [
+      delBastion(saltoClave),
+      `salta@192.0.2.30: Permission denied (publickey).\r\nkex_exchange_identification: Connection closed by remote host\r\nConnection closed by UNKNOWN port 65535\r\n`,
+      `${delBastion(saltoClave)}C:/Windows/System32/OpenSSH/scp.exe: Connection closed\r\n`
+    ].map((cola) => terminar(trasSalto.alias, cola))
+    check('(d33b) rechaza el bastión (ssh de Windows, el de Linux y scp): es autenticación y la pista lo nombra',
+      delSalto.every((r) => r.motivo === 'ssh-autenticacion' && nombra(String(r.pista), 'salto clave')), j(delSalto.map((r) => r.motivo)))
+    const generica = pista('alias inexistente', sinNombre)
+    const esGenerica = (...pistas: string[]): boolean => pistas.every((p) => p === generica)
+    check('(d33c) el bastión sin frase entró y rechaza el destino: la pista no lo culpa', esGenerica(
+      pista(trasSalto.alias, delDestino(trasSalto)),
+      pista(gemela.alias, delDestino(gemela))
+    ), pista(trasSalto.alias, delDestino(trasSalto)))
+    check('(d33d) destino y bastión con el mismo usuario@host, y dos bastiones: la posición y la frase deciden',
+      nombra(pista(gemela.alias, delBastion(gemela)), 'salto clave') && nombra(pista(trasGemelos.alias, delBastion(saltoClave)), 'salto clave'),
+      pista(trasGemelos.alias, delBastion(saltoClave)))
+    check('(d33e) ssh escribe el host en minúsculas: se atribuye igual', nombra(pista(claveTrasSalto.alias, delDestino(claveTrasSalto)), 'clave tras salto'),
+      pista(claveTrasSalto.alias, delDestino(claveTrasSalto)))
+    check('(d33f) sin usuario@host: con saltos, solo si toda la cadena está sin frase', esGenerica(pista(trasSalto.alias, sinNombre), pista(pwTrasClave.alias, sinNombre)) &&
+      nombra(pista(claveTrasSalto.alias, sinNombre), 'clave tras salto'), pista(trasSalto.alias, sinNombre))
+    check('(d33g) el rechazo de otro servidor (un ssh lanzado en el remoto) no se atribuye a la conexión', esGenerica(
+      pista(claveSinFrase.alias, delDestino({ usuario: 'otro', host: '192.0.2.99' })),
+      pista(claveSinFrase.alias, delBastion(claveSinFrase))
+    ), 'genérica')
+    check('(d34) pista de siempre para frase guardada, contraseña, alias inexistente y otro perfil', generica.includes('rechazó las credenciales') &&
+      esGenerica(pista(claveGuardada.alias, delDestino(claveGuardada)), pista(nas.alias, delDestino(nas)), pista(claveSinFrase.alias, delDestino(claveSinFrase), undefined, tokenB)), generica)
+    const factor = prepararClave(pwTrasClave.alias)
+    preguntar(factor, `(${pwTrasClave.usuario}@${pwTrasClave.host}) Código: `)
+    check('(d35) un segundo factor sin contestar tiene prioridad', pista(pwTrasClave.alias, sinNombre, factor.ficha).includes('un código o un segundo factor'), 'segundo factor')
+
+    rmSync(programa)
+    check('(d36) sin programa: la clave sin frase se prepara y la que tiene frase guardada no', prepararClave(claveSinFrase.alias).ok === true &&
+      prepararClave(claveGuardada.alias).codigo === CODIGOS.noUsable, 'programa de contraseñas')
+    const sshFalso = path.join(raiz, 'ssh-falso.cjs')
+    writeFileSync(sshFalso, "console.error('Permission denied (publickey).'); process.exit(255)\n")
+    binarios.ssh = { exe: process.execPath, args: [sshFalso] }
+    const envCli = entornoLimpio({ TESSERA_DB_PIPE: puente.pipe, TESSERA_DB_SESSION: tokenA, TESSERA_IDIOMA: 'es' })
+    const listado = await correr(process.execPath, [TSSH, 'ls'], { env: envCli })
+    const sinFrase = 'sin frase guardada: depende del agente SSH'
+    const ilegible = 'frase ilegible aquí: depende del agente SSH'
+    check('(d37) ls muestra los dos estados', listado.codigo === 0 && listado.salida.includes(sinFrase) && listado.salida.includes(ilegible), String(listado.codigo))
+    for (const [c, estado] of [[claveSinFrase, sinFrase], [claveIlegibleSola, ilegible]] as const) {
+      const doctor = await correr(process.execPath, [TSSH, 'doctor', c.alias], { env: envCli })
+      check(`(d38) doctor prueba ${c.alias} y muestra la credencial y la pista`, doctor.codigo === 255 &&
+        doctor.salida.split(/\r?\n/).some((linea) => linea.includes('credencial') && linea.includes(estado)) &&
+        doctor.salida.includes(`No se entró en "${c.alias}"`), String(doctor.codigo))
+    }
+    const ejecutarEnBuzon = ejecutorTssh({ exe: process.execPath, script: TSSH, pipe: () => puente.pipe, plataforma })
+    const desdeBuzon = await ejecutarEnBuzon(['doctor', claveSinFrase.alias], { token: tokenA, topeMs: 30_000 })
+    check('(d39) el ejecutor del buzón obtiene la misma pista del puente', desdeBuzon.exitCode === 255 &&
+      desdeBuzon.salida.toString().includes(`No se entró en "${claveSinFrase.alias}"`), String(desdeBuzon.exitCode))
     puente.detener()
   }
 

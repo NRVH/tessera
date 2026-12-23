@@ -42,6 +42,9 @@ export const txConexionCampos = crearTextos(
     baseDeDatos: 'Base de datos',
     autenticacionSql: (producto: string) => `Usuario de ${producto}`,
     autenticacionNtlm: 'Cuenta de dominio (NTLM)',
+    autenticacionEntraPrincipal: 'Microsoft Entra (entidad de servicio)',
+    idAplicacionCliente: 'Id. de aplicación (cliente)',
+    secretoCliente: 'Secreto de cliente',
     ayudaInstancia:
       'Si se indica una instancia con nombre, no se usa el puerto: lo resuelve el servicio SQL Browser del servidor (UDP 1434). Sin instancia, se usa la instancia predeterminada en el puerto indicado.',
     confiarCertificado: 'Confiar en el certificado del servidor',
@@ -129,6 +132,9 @@ export const txConexionCampos = crearTextos(
     baseDeDatos: 'Database',
     autenticacionSql: (producto: string) => `${producto} user`,
     autenticacionNtlm: 'Domain account (NTLM)',
+    autenticacionEntraPrincipal: 'Microsoft Entra (service principal)',
+    idAplicacionCliente: 'Application (client) ID',
+    secretoCliente: 'Client secret',
     ayudaInstancia:
       'With a named instance, the port is not used: the server’s SQL Browser service resolves it (UDP 1434). Without one, Tessera connects to the default instance on the port.',
     confiarCertificado: 'Trust the server certificate',

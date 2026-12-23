@@ -1,4 +1,4 @@
-# En macOS la actualización la aplica un guion `sh` propio, porque Squirrel.Mac no puede con una firma ad-hoc, y el zip se baja y se verifica aquí
+# El relevo de macOS verifica el ZIP y exige la identidad de distribución de Tessera
 
 - **Estado:** vigente
 - **Ámbito:** `src/main/actualizacion/relevoMac.ts`, `relevoMacPuro.ts`, `descargaMac.ts`, `descargaManual.ts`, `preparacionMac.ts`
@@ -19,8 +19,13 @@ explicarse. `MacUpdater.doDownloadUpdate` ni siquiera baja un archivo: levanta u
   `aborted` de la respuesta (el corte que no emite `error`) y `error` del flujo de escritura. NO se escucha `close`
   de la petición: llega un milisegundo después de `end()` y declaraba cortada toda descarga.
 - El guion vive en `<userData>/tessera-updater/`, fuera del bundle que sustituye. Orden: esperar al pid,
-  desempaquetar, BUSCAR el `*.app`, verificar la firma, APARTAR el viejo con un rename, poner el nuevo, borrar lo
-  apartado. Todo fallo antes de apartar deja el destino intacto; después, devuelve la versión anterior.
+  desempaquetar, buscar el `*.app`, verificar la firma, apartar la app instalada, poner la nueva y borrar la copia
+  apartada. Todo fallo antes de apartar deja el destino intacto. Si falla la sustitución, devuelve la versión anterior.
+- Si la firma instalada indica el Team ID de Tessera, la nueva debe cumplir el
+  [requisito de Developer ID](../despliegue/firma-mac-developer-id.md). Se lee la firma instalada sin verificar su
+  sello para que un recurso alterado no rebaje la exigencia. Si la lectura falla por completo, se exige la identidad:
+  una descarga publicada puede reparar la instalación incluso con un fallo transitorio de lectura. Una firma legible
+  ad-hoc o del certificado propio conserva la ruta de migración.
 - El guion escribe `ok` o `fallo: <motivo>` en una marca de UN solo uso que el arranque consume para
   `avisoFallo.mensaje`: es lo único que puede decir POR QUÉ no se aplicó.
 - Con la app ya cerrada, el guion lo cuenta con notificaciones del sistema (`osascript`): al empezar (ya sin la
@@ -35,10 +40,12 @@ explicarse. `MacUpdater.doDownloadUpdate` ni siquiera baja un archivo: levanta u
 
 ## Consecuencias
 
-`test:relevo-mac` ejecuta el guion de verdad contra un bundle de mentira y hace fallar el último paso (contenedor
-en otro volumen sin espacio). Fuera de macOS esos casos se saltan diciéndolo.
+`test:relevo-mac` prueba las ramas de identidad con un doble de `codesign`. En macOS también verifica firmas reales
+y fuerza un fallo al instalar en otro volumen sin espacio para comprobar la devolución.
 
 ## Descartes
 
 - Un módulo común con `stagingRelevo.ts`: una copia de la app que supervisa NSIS y un guion de cuarenta líneas no
   comparten nada más que el momento en que corren.
+- Volver a Squirrel.Mac con Developer ID: el relevo propio conserva la migración desde firmas ad-hoc y del certificado
+  propio, descarga y comprueba el ZIP en disco, devuelve la copia anterior y registra el motivo de fallo.

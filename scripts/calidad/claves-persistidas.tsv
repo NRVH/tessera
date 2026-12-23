@@ -260,6 +260,7 @@ copia.tessera(contenido)#bd[].registro	objeto	vigente
 copia.tessera(contenido)#bd[].registro.alias	texto	vigente	
 copia.tessera(contenido)#bd[].registro.archivo	texto	vigente	
 copia.tessera(contenido)#bd[].registro.autenticacion	literal	vigente	
+copia.tessera(contenido)#bd[].registro.autenticacion="entraPrincipal"	valor	vigente	
 copia.tessera(contenido)#bd[].registro.autenticacion="ntlm"	valor	vigente	
 copia.tessera(contenido)#bd[].registro.autenticacion="sql"	valor	vigente	
 copia.tessera(contenido)#bd[].registro.bases	objeto	vigente	
@@ -418,6 +419,7 @@ db-connections.json#connections[]	objeto	vigente
 db-connections.json#connections[].alias	texto	vigente	
 db-connections.json#connections[].archivo	texto	vigente	
 db-connections.json#connections[].autenticacion	literal	vigente	
+db-connections.json#connections[].autenticacion="entraPrincipal"	valor	vigente	
 db-connections.json#connections[].autenticacion="ntlm"	valor	vigente	
 db-connections.json#connections[].autenticacion="sql"	valor	vigente	
 db-connections.json#connections[].bases	objeto	vigente	
@@ -1023,6 +1025,7 @@ trabajador:peticion#conexion	objeto	vigente
 trabajador:peticion#conexion.alias	texto	vigente	
 trabajador:peticion#conexion.archivo	texto	vigente	
 trabajador:peticion#conexion.autenticacion	literal	vigente	
+trabajador:peticion#conexion.autenticacion="entraPrincipal"	valor	vigente	
 trabajador:peticion#conexion.autenticacion="ntlm"	valor	vigente	
 trabajador:peticion#conexion.autenticacion="sql"	valor	vigente	
 trabajador:peticion#conexion.database	texto	vigente	

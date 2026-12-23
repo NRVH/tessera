@@ -14,11 +14,13 @@ import {
   borradorNuevo,
   cambiarMotor,
   conArchivoElegido,
+  conAutenticacion,
   conModoRedis,
   conSrv,
   conUri,
   entradaDe,
   hayCambios,
+  sirveSecretoGuardado,
   tlsImplicito,
   type BorradorConexion
 } from './borradorConexion.ts'
@@ -299,6 +301,38 @@ hr('(10) SQL Server: los opcionales viajan SOLO con el motor que los declara')
   // Cambiar de motor y volver no pierde lo escrito (como el SID).
   const ida = cambiarMotor({ ...alta, instancia: 'SQLEXPRESS' }, 'postgres')
   check('cambiar a PG y volver conserva la instancia escrita', cambiarMotor(ida, 'sqlserver').instancia === 'SQLEXPRESS' && cambiarMotor(ida, 'sqlserver').port === 1433, 'ok')
+
+  // Entra: elegirla deja el cifrado en cifrar y verificar; volver a otra no lo toca.
+  const VERIFICA = { cifrar: true, confiarCertificado: false }
+  const confiando = { ...alta, tls: { cifrar: true, confiarCertificado: true } }
+  const entra = conAutenticacion(confiando, 'entraPrincipal')
+  check('elegir Entra fija cifrar y verificar', entra.autenticacion === 'entraPrincipal' && j(entra.tls) === j(VERIFICA), j(entra.tls))
+  check('elegir NTLM no toca el cifrado', j(conAutenticacion(confiando, 'ntlm').tls) === j(confiando.tls), j(conAutenticacion(confiando, 'ntlm').tls))
+  check('volver de Entra a sql no toca el cifrado', j(conAutenticacion(entra, 'sql').tls) === j(VERIFICA), 'ok')
+  check('en un motor sin autenticación, elegirla no fija nada', j(conAutenticacion({ ...borradorNuevo('P', 'postgres'), tls: { cifrar: false, confiarCertificado: false } }, 'entraPrincipal').tls) === j({ cifrar: false, confiarCertificado: false }), 'ok')
+  const deVuelta = cambiarMotor({ ...cambiarMotor(entra, 'postgres'), tls: { cifrar: true, confiarCertificado: true } }, 'sqlserver')
+  check('volver a SQL Server con Entra elegida tras confiar en otro motor: cifrar y verificar', j(deVuelta.tls) === j(VERIFICA), j(deVuelta.tls))
+  // El secreto guardado solo vale para su clase: cuenta (sql, ntlm) o secreto de cliente (Entra).
+  const editada = borradorDesde({ ...guardada, autenticacion: 'sql', dominio: undefined, tls: { cifrar: true, confiarCertificado: false } })
+  const original = editada
+  check('edición sin tocar la autenticación: el secreto guardado vale', sirveSecretoGuardado(editada, original), 'true')
+  const aEntra = conAutenticacion({ ...editada, password: 'escrita-para-sql' }, 'entraPrincipal')
+  check('sql → Entra: lo escrito se vacía y el guardado deja de valer', aEntra.password === undefined && !sirveSecretoGuardado(aEntra, original), j({ password: aEntra.password }))
+  const deVueltaASql = conAutenticacion(aEntra, 'sql')
+  check('y de vuelta a sql sin guardar: el guardado vuelve a valer', deVueltaASql.password === undefined && sirveSecretoGuardado(deVueltaASql, original), 'true')
+  const aNtlm = conAutenticacion({ ...editada, password: 'escrita' }, 'ntlm')
+  check('sql → ntlm (misma clase): lo escrito se queda y el guardado sigue valiendo', aNtlm.password === 'escrita' && sirveSecretoGuardado(aNtlm, original), j({ password: aNtlm.password }))
+  const originalEntra = conAutenticacion(editada, 'entraPrincipal')
+  check('Entra → sql: el guardado (secreto de cliente) deja de valer', !sirveSecretoGuardado(conAutenticacion(originalEntra, 'sql'), originalEntra), 'false')
+  check('ntlm → Entra: tampoco', !sirveSecretoGuardado(conAutenticacion(aNtlm, 'entraPrincipal'), aNtlm), 'false')
+  const altaEntra = conAutenticacion({ ...alta, password: 'x' }, 'entraPrincipal')
+  check('en un alta no hay guardado; cambiar de clase deja la contraseña vacía (no ausente)', altaEntra.password === '' && !sirveSecretoGuardado(altaEntra, null), j({ password: altaEntra.password }))
+  const eEntra = entradaDe({ ...entra, alias: 'Fabric', host: 'ejemplo.datawarehouse.fabric.microsoft.com', user: '1a2b3c4d-1111-4222-8333-944455566677', dominio: 'X', password: 'secreto' })
+  check(
+    'Entra: viajan el id. de la aplicación como usuario, la autenticación y el cifrado verificado; sin dominio',
+    eEntra.autenticacion === 'entraPrincipal' && eEntra.user === '1a2b3c4d-1111-4222-8333-944455566677' && j(eEntra.tls) === j(VERIFICA) && !('dominio' in eEntra) && eEntra.password === 'secreto',
+    j({ ...eEntra, password: eEntra.password ? '(hay)' : '(no)' })
+  )
 }
 
 // ---------------------------------------------------------------------------------

@@ -4,8 +4,9 @@
 // de tedious, los errores, los valores exactos y las celdas. Corre con el binario de Electron si está
 // (`ELECTRON_RUN_AS_NODE=1`). La parte contra servidor solo con `TESSERA_TEST_MSSQL`
 // (`usuario/clave@host:puerto/base`, con `pruebas-mssql`); sin ella se salta y lo demás corre siempre.
-// Fija la paridad con shared y la versión fijada de tedious, `opcionesConexion`, `normalizarError`,
-// `textoExacto` desde bytes, tipos y celdas, y contra el servidor los tipos exactos que tedious redondea.
+// Fija la paridad con shared y la versión fijada de tedious, `opcionesConexion`, Microsoft Entra
+// (`entraSqlserver.cjs`, sin red), `normalizarError`, `textoExacto` desde bytes, tipos y celdas, y
+// contra el servidor los tipos exactos que tedious redondea.
 // Decisiones: docs/decisiones/bd/adaptador-sqlserver-conexion-y-exactos.md
 // =============================================================================
 
@@ -14,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AUTENTICACIONES, pideDominio as pideDominioShared } from '../shared/motores/autenticacion.ts'
+import { AUTENTICACIONES, exigeCifradoVerificado as exigeCifradoShared, pideDominio as pideDominioShared } from '../shared/motores/autenticacion.ts'
 
 const cargarModulo = createRequire(import.meta.url)
 
@@ -81,6 +82,11 @@ async function main(): Promise<void> {
     ''
   )
   check('pideDominio con una desconocida LANZA (switch con nunca)', lanza(() => comun.pideDominio('kerberos')) !== null, '')
+  check(
+    'exigeCifradoVerificado = el de shared para cada autenticación; con una desconocida LANZA',
+    AUTENTICACIONES.every((a) => comun.exigeCifradoVerificado(a) === exigeCifradoShared(a)) && lanza(() => comun.exigeCifradoVerificado('kerberos')) !== null,
+    ''
+  )
   const paquete = JSON.parse(readFileSync(path.join(raiz, 'package.json'), 'utf8'))
   const instalada = JSON.parse(readFileSync(path.join(path.dirname(cargarModulo.resolve('tedious/package.json')), 'package.json'), 'utf8')).version
   check(
@@ -103,10 +109,10 @@ async function main(): Promise<void> {
   )
   check('sin tope de petición por defecto (el de tedious, 15 s, mata consultas largas)', sql.options.requestTimeout === 0, String(sql.options.requestTimeout))
   check(
-    'idioma Español, dateFormat ymd, abortTransactionOnError false, filas en array y en flujo',
+    'idioma Español, dateFormat ymd, sin XACT_ABORT en la configuración (lo manda la sesión), filas en array y en flujo',
     sql.options.language === 'Español' &&
       sql.options.dateFormat === 'ymd' &&
-      sql.options.abortTransactionOnError === false &&
+      sql.options.abortTransactionOnError === null &&
       sql.options.useColumnNames === false &&
       sql.options.rowCollectionOnRequestCompletion === false &&
       sql.options.appName === 'Tessera',
@@ -137,6 +143,35 @@ async function main(): Promise<void> {
   check('sin cifrar: encrypt false y sin CA', sinCifrar.options.encrypt === false && sinCifrar.options.cryptoCredentialsDetails === undefined, j(sinCifrar.options))
   const tlsRoto = comun.opcionesConexion({ ...CON, tls: { cifrar: 'si' } }, 'c', {})
   check('un tls mal formado cae al de por defecto (cifrar y verificar), no a «confiar»', tlsRoto.options.encrypt === true && tlsRoto.options.trustServerCertificate === false, j(tlsRoto.options))
+
+  // El SQL inicial que tedious manda con esta configuración: sin XACT_ABORT, que un servidor de la
+  // edición analítica rechaza y con él el lote entero.
+  const { Connection } = comun.cargarTedious() as any
+  const inicial: string = new Connection(comun.opcionesConexion(CON, 'clave', { textsize: 131074 })).getInitialSql()
+  check(
+    'el SQL inicial de tedious no lleva XACT_ABORT y sí el idioma, el formato de fecha y el TEXTSIZE',
+    !/xact_abort/i.test(inicial) && inicial.includes('set language Español') && inicial.includes('set dateformat ymd') && inicial.includes('set textsize 131074'),
+    inicial.replace(/\n/g, ' · ')
+  )
+  check(
+    'sqlTrasAbrir: SET XACT_ABORT OFF salvo en la edición analítica (11); una desconocida cuenta como SQL Server',
+    comun.sqlTrasAbrir(11) === '' &&
+      comun.sqlTrasAbrir('11') === '' &&
+      comun.sqlTrasAbrir(3) === 'SET XACT_ABORT OFF' &&
+      comun.sqlTrasAbrir(5) === 'SET XACT_ABORT OFF' &&
+      comun.sqlTrasAbrir(null) === 'SET XACT_ABORT OFF' &&
+      comun.sqlTrasAbrir(Number.NaN) === 'SET XACT_ABORT OFF',
+    ''
+  )
+  check(
+    'la sonda de la transacción por sus vistas: no en la edición analítica',
+    !comun.admiteSondaTransaccion(11) && comun.admiteSondaTransaccion(3) && comun.admiteSondaTransaccion(null),
+    ''
+  )
+
+  // -------------------------------------------------------------------------
+  hr('(2b) Microsoft Entra (entidad de servicio), sin red: la credencial de Entra es un espía')
+  await probarEntra()
 
   // -------------------------------------------------------------------------
   hr('(3) certificadosDeConfianza')
@@ -345,6 +380,243 @@ async function main(): Promise<void> {
   }
   console.log(`\nVEREDICTO: ${passed}/${total} PASS${destino ? '' : ' (servidor: SALTADO)'}`)
   process.exit(allPass ? 0 : 1)
+}
+
+// --- Microsoft Entra ------------------------------------------------------------------------------
+
+const entra: any = cargarModulo('./entraSqlserver.cjs')
+
+const INQUILINO = '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0'
+const OTRO_INQUILINO = '9a8b7c6d-5e4f-4321-9876-0123456789ab'
+const ID_APLICACION = '1a2b3c4d-1111-4222-8333-944455566677'
+const SECRETO = 'secreto~DE.prueba-123'
+const ALCANCE_SQL = 'https://database.windows.net/.default'
+const FED_OK = { stsurl: `https://login.microsoftonline.com/${INQUILINO}`, spn: 'https://database.windows.net/' }
+const CON_ENTRA = { host: 'ejemplo.datawarehouse.fabric.microsoft.com', port: 1433, user: ` ${ID_APLICACION} `, autenticacion: 'entraPrincipal' }
+
+interface LlamadaFabrica {
+  inquilino: string
+  idAplicacion: string
+  secreto: string
+  opciones: unknown
+  alcance?: string
+}
+
+/** Una fábrica de credenciales de Entra que no toca la red: anota cada llamada y devuelve un token falso (o falla con `error`). */
+function fabricaEspia(error?: Error): { fabrica: (...a: any[]) => unknown; llamadas: LlamadaFabrica[] } {
+  const llamadas: LlamadaFabrica[] = []
+  const fabrica = (inquilino: string, idAplicacion: string, secreto: string, opciones: unknown): unknown => {
+    const llamada: LlamadaFabrica = { inquilino, idAplicacion, secreto, opciones }
+    llamadas.push(llamada)
+    return {
+      getToken: async (alcance: string) => {
+        llamada.alcance = alcance
+        if (error) throw error
+        return { token: `token-de-${inquilino}`, expiresOnTimestamp: Date.now() + 3600_000 }
+      }
+    }
+  }
+  return { fabrica, llamadas }
+}
+
+/** El error (o null) con que termina una promesa. */
+async function rechazo(p: Promise<unknown>): Promise<any> {
+  try {
+    await p
+    return null
+  } catch (e) {
+    return e
+  }
+}
+
+/** Un `Login7TokenHandler` de mentira, con la forma del de tedious. */
+function moduloManejadorFalso(): any {
+  class Login7TokenHandler {
+    connection: unknown
+    fedAuthInfoToken: unknown
+    constructor(conexion: unknown) {
+      this.connection = conexion
+    }
+    onFedAuthInfo(token: unknown): void {
+      this.fedAuthInfoToken = token
+    }
+  }
+  return { Login7TokenHandler }
+}
+
+const conexionDe = (credencial: unknown): unknown => ({ config: { authentication: { type: 'token-credential', options: { credential: credencial } } } })
+
+async function probarEntra(): Promise<void> {
+  const { fabrica, llamadas } = fabricaEspia()
+  const config = comun.opcionesConexion(CON_ENTRA, SECRETO, { fabricaEntra: fabrica, cas: ['CA1'] })
+  const credencial = config.authentication.options?.credential
+  check(
+    'entraPrincipal: token-credential con la credencial propia, cifrar y VERIFICAR, sin dominio',
+    config.authentication.type === 'token-credential' &&
+      entra.esCredencialEntra(credencial) &&
+      config.options.encrypt === true &&
+      config.options.trustServerCertificate === false &&
+      j(config.options.cryptoCredentialsDetails) === j({ ca: ['CA1'] }),
+    j(config)
+  )
+  check('el secreto no se ve en la configuración (campos privados) y aún no se creó ninguna credencial de Entra', !j(config).includes(SECRETO) && llamadas.length === 0, j(config))
+  const sinId = lanza(() => comun.opcionesConexion({ ...CON_ENTRA, user: '  ' }, SECRETO, { fabricaEntra: fabrica }))
+  const sinSecreto = lanza(() => comun.opcionesConexion(CON_ENTRA, '', { fabricaEntra: fabrica }))
+  check('sin id. de la aplicación o sin secreto NO se construye (CONFIG)', String(sinId).includes('TESSERA-MSSQL-CONFIG') && String(sinSecreto).includes('TESSERA-MSSQL-CONFIG'), `${sinId} · ${sinSecreto}`)
+
+  // El token viaja al servidor: solo con cifrado verificado.
+  const sinCifrar = lanza(() => comun.opcionesConexion({ ...CON_ENTRA, tls: { cifrar: false, confiarCertificado: false } }, SECRETO, { fabricaEntra: fabrica }))
+  const confiando = lanza(() => comun.opcionesConexion({ ...CON_ENTRA, tls: { cifrar: true, confiarCertificado: true } }, SECRETO, { fabricaEntra: fabrica }))
+  check('Entra SIN cifrar no conecta (CONFIG)', String(sinCifrar).includes('TESSERA-MSSQL-CONFIG'), String(sinCifrar))
+  check('Entra confiando en el certificado no conecta (CONFIG)', String(confiando).includes('TESSERA-MSSQL-CONFIG'), String(confiando))
+  const tunel = comun.opcionesConexion({ ...CON_ENTRA, host: '127.0.0.1', hostTls: 'ejemplo.datawarehouse.fabric.microsoft.com' }, SECRETO, { fabricaEntra: fabrica })
+  check('por túnel SSH se verifica contra el host real (serverName)', tunel.options.serverName === 'ejemplo.datawarehouse.fabric.microsoft.com', j(tunel.options))
+
+  // El destino sale del FEDAUTHINFO validado.
+  const d = entra.destinoEntra({ stsurl: `https://login.windows.net/${INQUILINO.toUpperCase()}/`, spn: 'https://database.usgovcloudapi.net' })
+  check(
+    'destinoEntra: host de la lista, GUID en minúsculas (con barra final), recurso con su barra y alcance .default',
+    j(d) === j({ autoridad: 'https://login.windows.net', inquilino: INQUILINO, recurso: 'https://database.usgovcloudapi.net/', alcance: 'https://database.usgovcloudapi.net/.default' }),
+    j(d)
+  )
+  credencial.recibirFedAuthInfo(FED_OK)
+  const token = await credencial.getToken(ALCANCE_SQL)
+  check(
+    'getToken: el inquilino del servidor, el id de la aplicación recortado, el secreto, la autoridad de la lista y el alcance de SQL',
+    token.token === `token-de-${INQUILINO}` &&
+      llamadas.length === 1 &&
+      j(llamadas[0]) === j({ inquilino: INQUILINO, idAplicacion: ID_APLICACION, secreto: SECRETO, opciones: { authorityHost: 'https://login.microsoftonline.com' }, alcance: ALCANCE_SQL }),
+    j(llamadas)
+  )
+
+  // Con un FEDAUTHINFO que no cumple, ninguna credencial de Entra se crea ni se llama: el secreto no sale.
+  const rechazos: Array<[string, unknown, string]> = [
+    ['host fuera de la lista', { ...FED_OK, stsurl: `https://login.ejemplo.com/${INQUILINO}` }, ALCANCE_SQL],
+    ['http', { ...FED_OK, stsurl: `http://login.microsoftonline.com/${INQUILINO}` }, ALCANCE_SQL],
+    ['ruta de dos segmentos', { ...FED_OK, stsurl: `https://login.microsoftonline.com/${INQUILINO}/oauth2` }, ALCANCE_SQL],
+    ['ruta sin forma de GUID', { ...FED_OK, stsurl: 'https://login.microsoftonline.com/common' }, ALCANCE_SQL],
+    ['spn fuera de la lista', { ...FED_OK, spn: 'https://management.ejemplo.net/' }, 'https://management.ejemplo.net/.default'],
+    ['con usuario', { ...FED_OK, stsurl: `https://otro@login.microsoftonline.com/${INQUILINO}` }, ALCANCE_SQL],
+    ['con puerto (también el 443 escrito)', { ...FED_OK, stsurl: `https://login.microsoftonline.com:443/${INQUILINO}` }, ALCANCE_SQL],
+    ['con consulta', { ...FED_OK, stsurl: `https://login.microsoftonline.com/${INQUILINO}?x=1` }, ALCANCE_SQL],
+    ['con fragmento', { ...FED_OK, stsurl: `https://login.microsoftonline.com/${INQUILINO}#x` }, ALCANCE_SQL],
+    ['sin FEDAUTHINFO', null, ALCANCE_SQL],
+    ['un alcance que no es el del recurso', FED_OK, 'https://management.ejemplo.net/.default']
+  ]
+  for (const [caso, info, alcance] of rechazos) {
+    const espia = fabricaEspia()
+    const c = new entra.CredencialEntra({ idAplicacion: ID_APLICACION, secreto: SECRETO, fabrica: espia.fabrica })
+    if (info !== null) c.recibirFedAuthInfo(info)
+    const e = await rechazo(c.getToken(alcance))
+    check(
+      `rechazo (${caso}): ENTRA-SERVIDOR y NINGUNA credencial creada ni llamada`,
+      e?.codigo === 'TESSERA-MSSQL-ENTRA-SERVIDOR' && espia.llamadas.length === 0 && !String(e?.message).includes(SECRETO),
+      `${e?.codigo} ${e?.message} · llamadas ${espia.llamadas.length}`
+    )
+  }
+
+  // El fallo de Entra, con su AADSTS y sin el secreto ni el token.
+  const aadsts = new Error(
+    `ClientSecretCredential authentication failed: AADSTS7000215: Invalid client secret provided (${SECRETO}).\r\nTrace ID: 0000\r\nCorrelation ID: 1111 eyJhbGciOi.eyJzdWIiOi.firma`
+  )
+  const fallida = new entra.CredencialEntra({ idAplicacion: ID_APLICACION, secreto: SECRETO, fabrica: fabricaEspia(aadsts).fabrica })
+  fallida.recibirFedAuthInfo(FED_OK)
+  const eEntra = await rechazo(fallida.getToken(ALCANCE_SQL))
+  check(
+    'Entra rechaza: TESSERA-MSSQL-ENTRA con el AADSTS y su línea, sin el secreto ni la traza',
+    eEntra?.codigo === 'TESSERA-MSSQL-ENTRA' && eEntra.message.includes('AADSTS7000215: Invalid client secret provided') && !eEntra.message.includes(SECRETO) && !eEntra.message.includes('Trace ID'),
+    String(eEntra?.message)
+  )
+  const agregado = new AggregateError([Object.assign(new Error('Security token could not be authenticated or authorized.'), { code: 'EFEDAUTH' }), eEntra])
+  const nAgregado = comun.normalizarError(agregado, CON_ENTRA)
+  check('normalizarError del EFEDAUTH de tedious: manda el de Entra de dentro', nAgregado.codigo === 'TESSERA-MSSQL-ENTRA' && nAgregado.mensaje.includes('AADSTS7000215'), j(nAgregado))
+  const soloEfedauth = comun.normalizarError(new AggregateError([Object.assign(new Error('Security token could not be authenticated or authorized.'), { code: 'EFEDAUTH' })]), CON_ENTRA)
+  check('EFEDAUTH sin detalle: TESSERA-MSSQL-ENTRA', soloEfedauth.codigo === 'TESSERA-MSSQL-ENTRA', j(soloEfedauth))
+  const sinToken = new entra.CredencialEntra({ idAplicacion: ID_APLICACION, secreto: SECRETO, fabrica: () => ({ getToken: async () => null }) })
+  sinToken.recibirFedAuthInfo(FED_OK)
+  check('Entra responde sin token: TESSERA-MSSQL-ENTRA', (await rechazo(sinToken.getToken(ALCANCE_SQL)))?.codigo === 'TESSERA-MSSQL-ENTRA', '')
+  const certEntra = comun.normalizarError(
+    Object.assign(new Error('Failed to connect - self-signed certificate'), { code: 'ESOCKET', cause: Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }) }),
+    { ...CON_ENTRA, user: ID_APLICACION }
+  )
+  check('certificado no verificado con Entra: NO propone "Confiar en el certificado"', certEntra.codigo === 'TESSERA-MSSQL-CERTIFICADO' && !certEntra.mensaje.includes('Confiar en el certificado'), j(certEntra))
+
+  // Los mensajes de Entra salen en el idioma de la invocación (`TESSERA_IDIOMA`, que deja el main).
+  const idiomaAntes = process.env.TESSERA_IDIOMA
+  process.env.TESSERA_IDIOMA = 'en'
+  try {
+    const sinIdEn = lanza(() => comun.opcionesConexion({ ...CON_ENTRA, user: '' }, SECRETO, { fabricaEntra: fabrica }))
+    const fuera = new entra.CredencialEntra({ idAplicacion: ID_APLICACION, secreto: SECRETO, fabrica: fabricaEspia().fabrica })
+    fuera.recibirFedAuthInfo({ ...FED_OK, stsurl: `http://login.microsoftonline.com/${INQUILINO}` })
+    const eFueraEn = await rechazo(fuera.getToken(ALCANCE_SQL))
+    check(
+      'en inglés: el CONFIG de Entra y el destino no admitido',
+      String(sinIdEn).includes('has no application ID') && String(eFueraEn?.message).includes('the secret was not sent') && String(eFueraEn?.message).includes('does not use https'),
+      `${sinIdEn} · ${eFueraEn?.message}`
+    )
+  } finally {
+    if (idiomaAntes === undefined) delete process.env.TESSERA_IDIOMA
+    else process.env.TESSERA_IDIOMA = idiomaAntes
+  }
+
+  await probarEnganche()
+}
+
+/** La guardia de versión, la instalación idempotente y que dos conexiones no mezclan su FEDAUTHINFO. */
+async function probarEnganche(): Promise<void> {
+  const falso = moduloManejadorFalso()
+  const otraVersion = lanza(() => entra.instalarEngancheFedAuth({ versionEsperada: comun.VERSION_TEDIOUS, version: '20.3.4', modulo: falso }))
+  check('guardia de versión: con otra versión de tedious, ENTRA-DRIVER', String(otraVersion).includes('TESSERA-MSSQL-ENTRA-DRIVER'), String(otraVersion))
+  const sinMetodo = lanza(() => entra.instalarEngancheFedAuth({ versionEsperada: comun.VERSION_TEDIOUS, version: comun.VERSION_TEDIOUS, modulo: { Login7TokenHandler: class {} } }))
+  check('sin onFedAuthInfo en tedious: ENTRA-DRIVER', String(sinMetodo).includes('TESSERA-MSSQL-ENTRA-DRIVER'), String(sinMetodo))
+  let construida = false
+  const tediousFalso = {
+    Connection: class {
+      constructor() {
+        construida = true
+      }
+    }
+  }
+  const { fabrica } = fabricaEspia()
+  const eConectar = await rechazo(comun.conectar(comun.opcionesConexion(CON_ENTRA, SECRETO, { fabricaEntra: fabrica }), { tedious: tediousFalso, exactos: false, versionTedious: '19.0.0' }))
+  check(
+    'conectar con otra versión: rechaza con ENTRA-DRIVER antes de crear la conexión',
+    eConectar?.codigo === 'TESSERA-MSSQL-ENTRA-DRIVER' && !construida && comun.normalizarError(eConectar).codigo === 'TESSERA-MSSQL-ENTRA-DRIVER',
+    `${eConectar?.codigo} construida=${construida}`
+  )
+
+  const opcionesFalso = { versionEsperada: comun.VERSION_TEDIOUS, version: comun.VERSION_TEDIOUS, modulo: falso }
+  entra.instalarEngancheFedAuth(opcionesFalso)
+  const envuelto = falso.Login7TokenHandler.prototype.onFedAuthInfo
+  entra.instalarEngancheFedAuth(opcionesFalso)
+  check('instalar dos veces no envuelve dos veces', falso.Login7TokenHandler.prototype.onFedAuthInfo === envuelto, '')
+
+  const a = fabricaEspia()
+  const b = fabricaEspia()
+  const credA = new entra.CredencialEntra({ idAplicacion: ID_APLICACION, secreto: SECRETO, fabrica: a.fabrica })
+  const credB = new entra.CredencialEntra({ idAplicacion: ID_APLICACION, secreto: SECRETO, fabrica: b.fabrica })
+  const manejadorA = new falso.Login7TokenHandler(conexionDe(credA))
+  const manejadorB = new falso.Login7TokenHandler(conexionDe(credB))
+  const infoB = { ...FED_OK, stsurl: `https://login.microsoftonline.com/${OTRO_INQUILINO}` }
+  manejadorA.onFedAuthInfo(FED_OK)
+  manejadorB.onFedAuthInfo(infoB)
+  const [tokA, tokB] = await Promise.all([credA.getToken(ALCANCE_SQL), credB.getToken(ALCANCE_SQL)])
+  check(
+    'dos conexiones a la vez: cada credencial pide el token a SU inquilino',
+    tokA.token === `token-de-${INQUILINO}` && tokB.token === `token-de-${OTRO_INQUILINO}` && a.llamadas.length === 1 && b.llamadas.length === 1,
+    `${tokA.token} · ${tokB.token}`
+  )
+  check('el manejador original sigue guardando su token (tedious lo lee después)', manejadorA.fedAuthInfoToken === FED_OK && manejadorB.fedAuthInfoToken === infoB, '')
+  const ajena = new falso.Login7TokenHandler({ config: { authentication: { type: 'default', options: {} } } })
+  check('una conexión sin Entra no se ve afectada', lanza(() => ajena.onFedAuthInfo(FED_OK)) === null && ajena.fedAuthInfoToken === FED_OK, '')
+
+  // Sobre el tedious instalado: el enganche engancha de verdad su `Login7TokenHandler`.
+  entra.instalarEngancheFedAuth({ versionEsperada: comun.VERSION_TEDIOUS })
+  const { Login7TokenHandler } = cargarModulo('tedious/lib/token/handler.js')
+  const real = fabricaEspia()
+  const credReal = new entra.CredencialEntra({ idAplicacion: ID_APLICACION, secreto: SECRETO, fabrica: real.fabrica })
+  new Login7TokenHandler(conexionDe(credReal)).onFedAuthInfo(FED_OK)
+  check('con el tedious fijado: su manejador entrega el FEDAUTHINFO a la credencial', (await credReal.getToken(ALCANCE_SQL)).token === `token-de-${INQUILINO}`, j(real.llamadas))
 }
 
 // --- Contra el servidor -----------------------------------------------------------------------

@@ -1,7 +1,7 @@
 // =============================================================================
 // El catálogo de SQL Server para `tdb` (`describe`, `schema`, `ls`, `sessions`): nombres de una,
 // dos o tres partes entre [corchetes] o "comillas", las consultas a `sys.*` sin STRING_AGG ni
-// funciones que no tenga SQL Server 2012 (FOR XML PATH), y las bases a las que llega el usuario.
+// FOR XML PATH (las listas se juntan aquí, en JavaScript), y las bases a las que llega el usuario.
 // Pieza de `sqlserver.cjs`, que reexporta todo. Con tres partes las consultas van a `[base].sys.*`.
 // Decisiones: docs/decisiones/bd/adaptador-sqlserver-solo-lectura.md
 // =============================================================================
@@ -281,29 +281,52 @@ async function foraneas(c, tabla) {
   )
 }
 
-/** Índices de una tabla, con sus columnas en orden (sin las INCLUDE). */
+/**
+ * Las filas planas de `indices` (una por columna clave de cada índice, o una sola con COLUMNA nula
+ * si no tiene), ya ordenadas, agrupadas en una por índice con sus columnas unidas por `, ` (null
+ * si no tiene ninguna), en el orden en que llegan.
+ */
+function agruparIndices(filas) {
+  const porIndice = new Map()
+  for (const f of filas) {
+    let g = porIndice.get(f.ID)
+    if (!g) {
+      g = { fila: { INDICE: f.INDICE, COLUMNAS: null, UNICO: f.UNICO, ORIGEN: f.ORIGEN, PARCIAL: f.PARCIAL }, columnas: [] }
+      porIndice.set(f.ID, g)
+    }
+    if (f.COLUMNA !== null && f.COLUMNA !== undefined) g.columnas.push(f.COLUMNA + f.SENTIDO)
+  }
+  return Array.from(porIndice.values(), (g) => ({ ...g.fila, COLUMNAS: g.columnas.length > 0 ? g.columnas.join(', ') : null }))
+}
+
+/**
+ * Índices de una tabla, con sus columnas clave en orden (sin las INCLUDE). Las columnas llegan como
+ * filas y se juntan aquí: agregar en el servidor pide `FOR XML PATH` o `STRING_AGG`, y hay servidores
+ * de la familia que no admiten el primero ni tienen el segundo en versiones antiguas.
+ */
 async function indices(c, tabla) {
   const obj = await resolverObjeto(c, tabla)
   if (!obj) return []
   const bd = obj.bd
-  return filasDe(
+  const filas = await filasDe(
     c,
-    `SELECT i.name AS INDICE,
-            STUFF((SELECT N', ' + col.name + CASE WHEN ixc.is_descending_key = 1 THEN N' DESC' ELSE N'' END
-                     FROM ${bd}sys.index_columns AS ixc
-                     JOIN ${bd}sys.all_columns AS col ON col.object_id = ixc.object_id AND col.column_id = ixc.column_id
-                    WHERE ixc.object_id = i.object_id AND ixc.index_id = i.index_id AND ixc.is_included_column = 0
-                    ORDER BY ixc.key_ordinal
-                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS COLUMNAS,
+    `SELECT i.index_id AS ID,
+            i.name AS INDICE,
+            col.name AS COLUMNA,
+            CASE WHEN ixc.is_descending_key = 1 THEN N' DESC' ELSE N'' END AS SENTIDO,
             CASE WHEN i.is_unique = 1 THEN N'sí' ELSE N'' END AS UNICO,
             CASE WHEN i.is_primary_key = 1 THEN N'PRIMARY KEY' WHEN i.is_unique_constraint = 1 THEN N'UNIQUE' ELSE N'CREATE INDEX' END
               + CASE WHEN i.type = 1 THEN N' (CLUSTERED)' WHEN i.type IN (5, 6) THEN N' (COLUMNSTORE)' ELSE N'' END AS ORIGEN,
             CASE WHEN i.has_filter = 1 THEN N'sí' ELSE N'' END AS PARCIAL
        FROM ${bd}sys.indexes AS i
+       LEFT JOIN ${bd}sys.index_columns AS ixc
+         ON ixc.object_id = i.object_id AND ixc.index_id = i.index_id AND ixc.is_included_column = 0
+       LEFT JOIN ${bd}sys.all_columns AS col ON col.object_id = ixc.object_id AND col.column_id = ixc.column_id
       WHERE i.object_id = @id AND i.type > 0
-      ORDER BY i.name`,
+      ORDER BY i.name, i.index_id, ixc.key_ordinal`,
     [{ nombre: 'id', tipo: 'int', valor: obj.id }]
   )
+  return agruparIndices(filas)
 }
 
 /**
@@ -343,4 +366,4 @@ async function sesiones(c) {
   )
 }
 
-module.exports = { partesNombre, tipoEscrito, sinParentesis, banner, tablas, columnas, foraneas, indices, bases, sesiones }
+module.exports = { partesNombre, tipoEscrito, sinParentesis, banner, tablas, columnas, foraneas, indices, agruparIndices, bases, sesiones }

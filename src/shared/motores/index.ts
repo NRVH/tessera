@@ -33,7 +33,16 @@ import { MONGODB } from './mongodb.ts'
 import { REDIS } from './redis.ts'
 
 export { TIPO_CAMPO_FORMA }
-export { AUTENTICACIONES, autenticacionDe, esAutenticacion, pideDominio } from './autenticacion.ts'
+export {
+  AUTENTICACIONES,
+  autenticacionDe,
+  claseDeSecreto,
+  esAutenticacion,
+  exigeCifradoVerificado,
+  mismaClaseDeSecreto,
+  pideDominio,
+  type ClaseSecreto
+} from './autenticacion.ts'
 
 export type {
   CampoConexion,

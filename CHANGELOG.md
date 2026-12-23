@@ -8,6 +8,41 @@ Cada versión agrupa sus cambios en secciones, en este orden y solo las que teng
 Interfaz, Rendimiento y estabilidad, Instalación y actualizaciones, Correcciones y Seguridad. Una
 sección larga se divide en grupos por área.
 
+## [0.86.6] - 2026-12-23
+
+### Novedades
+
+- **SQL Server admite iniciar sesión con Microsoft Entra como entidad de servicio.** En
+  "Autenticación", elija "Microsoft Entra (entidad de servicio)" e indique el "Id. de aplicación
+  (cliente)" y el "Secreto de cliente"; no hace falta el identificador del inquilino, porque lo indica
+  el propio servidor al iniciar sesión. Tessera solo pide el token a los servicios de inicio de sesión
+  de Microsoft y solo para el acceso a SQL, y en este modo la conexión siempre se cifra y verifica el
+  certificado del servidor. El secreto se guarda cifrado, igual que las contraseñas. La conexión
+  también funciona con los puntos de conexión SQL de análisis que hablan el protocolo de SQL Server sin
+  ser un SQL Server completo: Tessera detecta la edición del servidor al abrir cada sesión y no le envía
+  lo que no admite, y `tdb indices` ya no depende de `FOR XML PATH`.
+
+### Instalación y actualizaciones
+
+- **En macOS puede abrir Tessera directamente desde Aplicaciones.** La aplicación publicada está
+  notarizada por Apple. Si actualiza desde una versión anterior a la firma con Developer ID, macOS le
+  pedirá sus permisos una vez más. Cuando el Llavero pida acceso a las contraseñas guardadas, pulse
+  "Permitir siempre".
+
+### Correcciones
+
+- **Los agentes ya pueden usar con `tssh` una conexión de archivo de clave cuya frase no está
+  guardada**, si la clave está cargada en el agente SSH del equipo, igual que la terminal. Si la
+  clave no está cargada, el mensaje indica qué hacer.
+- **Si un bastión rechaza las credenciales, ya no se indica que el servidor no responde**: la terminal,
+  el explorador SFTP, "Probar" y `tssh` dicen que no se aceptaron.
+
+### Seguridad
+
+- **En macOS Tessera comprueba quién firmó la próxima actualización.** Una vez instalada la versión
+  con Developer ID, la actualización se aplica solo si lleva la firma de distribución de Tessera.
+  Si la comprobación falla, puede seguir usando su instalación.
+
 ## [0.86.5] - 2026-11-21
 
 ### Novedades

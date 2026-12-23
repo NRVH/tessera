@@ -10,6 +10,7 @@
 
 import path from 'node:path'
 import { citarSh } from '../../shared/citarShell'
+import { EQUIPO_RELEVO_MAC, REQUISITO_FIRMA_MAC } from '../../shared/firmaMac.mts'
 import { plataformaActual, type Plataforma } from '../../shared/plataforma'
 
 /** Cuánto se espera, por defecto, a que el proceso de Tessera desaparezca. */
@@ -165,9 +166,19 @@ nueva=$(find "$stage" -maxdepth 1 -name '*.app' -print -quit)
 #    antes de tocar el destino.
 codesign --verify --deep --strict "$nueva" || fracaso_limpio "la firma del paquete no es válida"
 
+# Leer la identidad sin validar el sello. Si la lectura falla, una versión
+# publicada sigue siendo instalable y no se rebaja la exigencia de identidad.
+if ! firma_instalada=$(codesign -dv --verbose=2 "$destino" 2>&1) ||
+    printf '%s\n' "$firma_instalada" | grep -Fqx ${citarSh(`TeamIdentifier=${EQUIPO_RELEVO_MAC}`)}; then
+  codesign --verify --strict -R ${citarSh(REQUISITO_FIRMA_MAC)} "$nueva" ||
+    fracaso_limpio "la actualización no lleva la firma Developer ID de Tessera"
+fi
+
 # 5. APARTAR la versión vieja con un rename; NO borrarla. Es la que hay que poder
-#    devolver si el paso 6 sale mal.
+#    devolver si el paso 6 sale mal. Si queda un apartado anterior que macOS no deja
+#    borrar, el mv metería la app DENTRO de él: se para antes.
 rm -rf "$apartado"
+[ ! -e "$apartado" ] || fracaso_limpio "no se pudo borrar una copia anterior en $apartado"
 mv "$destino" "$apartado" || fracaso_limpio "no se pudo apartar la versión anterior"
 
 # 6. Poner la nueva. Si falla, se DEVUELVE la anterior. El \`rm -rf\` del destino en la

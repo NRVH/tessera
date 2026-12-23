@@ -185,7 +185,7 @@ function sinTerminal(opts: OpcionesLineaSsh): string[] {
 /**
  * La línea de `ssh` sin el ejecutable. Las dos, 'humano' y 'agente', solo con servidores cuya huella ya
  * confirmó una persona; la de `reconocer` la trae. Con contraseña no se prueban claves; con archivo de
- * clave, solo esa (ni las del agente de claves ni las de `~/.ssh`).
+ * clave, solo ESA clave, que puede firmar el agente si la tiene cargada (ni las demás suyas ni las de `~/.ssh`).
  */
 export function argumentosSsh(destino: DestinoLineaSsh, opts: OpcionesLineaSsh): string[] {
   const plataforma = opts.plataforma ?? plataformaActual()

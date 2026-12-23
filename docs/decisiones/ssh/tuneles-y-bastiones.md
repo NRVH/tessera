@@ -31,8 +31,9 @@ de Windows) que con el de Git (lo pasa a `/bin/sh`, como el de macOS).
 - **Túneles** (`-L`, `-R`, `-D`) guardados en la conexión: se abren con su terminal y se cierran con ella. Los
   locales y el SOCKS escuchan solo en `127.0.0.1`. «Probar», el explorador SFTP y `tssh` no los abren.
 - **Agentes**: `tssh` salta por el bastión de una conexión disponible aunque el bastión no lo esté (lo eligió el
-  usuario), pero exige su huella confirmada por una persona y su secreto legible. Nunca abre túneles (la línea del
-  agente y la de cada bastión llevan `ClearAllForwardings`).
+  usuario), pero exige su huella confirmada por una persona y, si entra con contraseña, que esté guardada y legible;
+  un bastión de clave con frase sin guardar depende del agente SSH del equipo (`tssh-y-agentes.md`). Nunca abre
+  túneles (la línea del agente y la de cada bastión llevan `ClearAllForwardings`).
 
 ## Descartes
 

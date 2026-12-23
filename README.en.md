@@ -124,29 +124,17 @@ make the AppImage executable (`chmod +x Tessera-linux-x86_64.AppImage`) and open
 Tessera updates itself on all three platforms: it downloads the new version in the background and
 applies it when it closes. You can change this in **Settings › Updates**.
 
-### First launch of an app without a paid signature
+### First launch
 
-Tessera is an independent open-source project and is not signed with a paid certificate, so Windows
-and macOS show a warning the first time you open it.
+- **Windows.** The installer is unsigned. If SmartScreen shows "Windows protected your PC", click
+  **More info** and then **Run anyway**. Tessera downloads its own updates and the warning does not
+  appear again.
+- **macOS.** Open Tessera from **Applications**. The public release is signed with Developer ID and
+  notarized by Apple, so Gatekeeper allows it to open with quarantine intact. If you update from a
+  version without Developer ID, macOS will ask for permissions once more. When Keychain asks for
+  access to saved passwords, click **Always Allow**.
 
-- **Windows.** SmartScreen shows "Windows protected your PC". Click **More info** and then **Run
-  anyway**.
-- **macOS 15 Sequoia and later.** The first launch is blocked. Open **System Settings › Privacy &
-  Security**, scroll to the notice about Tessera, click **Open Anyway** and confirm.
-- **macOS 12 to 14.** Right-click (or Control-click) Tessera in Applications, choose **Open** and
-  confirm.
-- **Any macOS version, from the terminal:**
-
-  ```bash
-  xattr -dr com.apple.quarantine /Applications/Tessera.app
-  ```
-
-You only need to do this once: Tessera downloads its own updates and this warning does not appear
-again. You can also [build Tessera from source](#building-from-source).
-
-On macOS, the app is signed with Tessera's own certificate, the same in every version, so the
-permissions you grant are kept across updates. The Keychain asks once after each update whether
-Tessera can use its saved passwords: click **Always Allow**.
+You can also [build Tessera from source](#building-from-source).
 
 ## Requirements
 
@@ -350,7 +338,7 @@ database view agent. Jump to a tile, enlarge it, and leave with the same shortcu
 ![Connections view with the database tree, a SQL console and the results grid](assets/capturas/bases-de-datos.png)
 
 - **Oracle, PostgreSQL, SQL Server, MySQL, MariaDB, MongoDB, Redis and SQLite**, organized by profile. Redis also
-  with Sentinel and Cluster.
+  with Sentinel and Cluster; SQL Server also with Microsoft Entra (service principal).
 - **Encrypted connections** (SSL/TLS, and TCPS on Oracle) and **through an SSH tunnel**, also with a bastion.
 - Schema and object tree, a grid with paging and export, SQL consoles with autocomplete, formatting, execution
   plans and history, and dedicated consoles for MongoDB and Redis.
@@ -409,6 +397,7 @@ in the container. The Windows uninstaller asks whether to keep or delete your da
     from local files);
   - checking for new agent versions against the npm registry, the Claude Code release channel and, on macOS, Homebrew;
   - when you ask for it, downloading Oracle Instant Client from oracle.com;
+  - when you use a SQL Server connection with Microsoft Entra, Microsoft's sign-in services;
   - when building the container image, Docker downloads the base image and packages from its public registries.
 - **What each agent does with its provider** (Anthropic for Claude Code, OpenAI for Codex) is governed by that provider
   and your account, not by Tessera.
@@ -431,7 +420,7 @@ an installed copy. To build the installer for the current platform:
 
 ```bash
 npm run release:win   # Windows: dist/Tessera-<version>-Setup.exe
-npm run release:mac   # macOS:   dist/Tessera-<version>-arm64.dmg (and the .zip that updates use)
+npm run build:mac     # macOS:   dist/Tessera-<version>-arm64.dmg, without Apple's signature
 npm run release:linux # Linux:   dist/Tessera-linux-x86_64.AppImage
 ```
 

@@ -23,6 +23,9 @@ y un lote puede devolver varios conjuntos. Lado del main en `motores-sesion-sqls
 - Estado de la transacción: `connection.inTransaction` y, para distinguir 'pendiente' de 'abierta', la DMV solo
   si hay VIEW SERVER STATE (`HAS_PERMS_BY_NAME`, mirado al abrir): una sonda que fallara por permisos, con
   XACT_ABORT ON, revertiría la del usuario. Sin el permiso se deduce; equivocarse hacia 'pendiente' cuesta un diálogo.
+  En la edición analítica (`EngineEdition` 11, ver
+  [adaptador-sqlserver-conexion-y-exactos.md](adaptador-sqlserver-conexion-y-exactos.md)) también se deduce: allí
+  la vista se niega por política aunque se tenga el permiso, y XACT_ABORT no se puede apagar.
 - Manual = `SET IMPLICIT_TRANSACTIONS ON`, perezoso y quitado para lo que el main marca `sinBegin`: con él puesto,
   un BEGIN TRAN deja @@TRANCOUNT en 2 y una sonda abre ELLA MISMA una transacción.
 - Solo lectura: el clasificador del main y, por si algo se le escapa, `BEGIN TRAN; ` en la MISMA línea (el número

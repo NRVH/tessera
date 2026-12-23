@@ -1,6 +1,6 @@
 // =============================================================================
 // Las operaciones del puente que usa `tssh`, con el token de SESIÓN (su ámbito es el perfil entero):
-// `ssh.listar`, `ssh.preparar` (la línea de ssh o scp en modo agente y, si el método pide secreto, una
+// `ssh.listar`, `ssh.preparar` (la línea de ssh o scp en modo agente y, si hay un secreto que dar, una
 // ficha del programa de contraseñas; si la conexión tiene bastión, el salto, pero nunca sus túneles),
 // `ssh.terminar` (revoca la ficha y clasifica un 255) y
 // `ssh.diagnostico`. `tssh` nunca recibe un secreto. En `logs/ssh.log` quedan alias, subcomando, código y
@@ -10,15 +10,16 @@
 import path from 'node:path'
 import { nombresSistema } from '../../../shared/nombresSistema.ts'
 import type { Plataforma } from '../../../shared/plataforma.ts'
-import { pideSecretoSsh, type SshConexion, type SshListaConexiones } from '../../../shared/ssh-ipc.ts'
+import type { SshConexion, SshListaConexiones } from '../../../shared/ssh-ipc.ts'
 import type { MotivoSalidaTerminal } from '../../../shared/terminal-ipc.ts'
 import type { PuertaPuente, RespuestaOperacion, SesionDelPuente } from '../../db/puenteBd.ts'
 import { mensajeSinSsh, type BinariosSsh, type EjecutableSsh } from '../binariosSsh.ts'
-import { buscarDisponible, catalogoAgentes, estadoSecreto, filaTssh, type CatalogoAgentes } from '../catalogoAgentes.ts'
-import { clasificarSalidaSsh } from '../clasificacionSalida.ts'
+import { buscarDisponible, catalogoAgentes, estadoSecreto, filaTssh, fraseSinSecreto, type CatalogoAgentes } from '../catalogoAgentes.ts'
+import { clasificarSalidaSsh, ultimoRechazo } from '../clasificacionSalida.ts'
 import type { ConexionSshPersistida } from '../conservarAlEditarSsh.ts'
 import { FICHA_AGENTE, type UsoFicha } from '../fichasAskpass.ts'
 import { argumentosScp, argumentosSsh, hostParaScp } from '../lineaSsh.ts'
+import { esSuDestino } from '../preguntasAskpass.ts'
 import { QUITAR_ENV_SSH } from '../programaAskpass.ts'
 import { cadenaDeSaltos, type CitaProxy } from '../saltosSsh.ts'
 import { errorHost, errorPuerto, errorUsuario } from '../validacionSsh.ts'
@@ -50,6 +51,7 @@ interface LineaAgente {
   c: ConexionSshPersistida
   /** Sus bastiones, del más cercano al más lejano. */
   cadena: ConexionSshPersistida[]
+  sinFrase: ReadonlySet<string>
   uso: Uso
   ssh: EjecutableSsh
   scp: string | null
@@ -79,9 +81,9 @@ export interface DependenciasPuenteTssh {
   /** La carpeta de los `known_hosts`: una huella cambiada que no la nombra es de un ssh lanzado en el equipo remoto. */
   carpetaHuellas: string
   rutaClave: (id: string) => string
-  /** El programa de contraseñas; sin él, una conexión que pide secreto no se puede usar desde un agente. */
+  /** El programa de contraseñas; hace falta si hay un secreto guardado que dar. */
   askpass: {
-    entorno: (c: ConexionSshPersistida, uso: UsoFicha, pestana: boolean, saltos?: readonly ConexionSshPersistida[]) => EntornoSecreto
+    entorno: (c: ConexionSshPersistida, uso: UsoFicha, pestana: boolean, saltos?: readonly ConexionSshPersistida[], sinFrase?: ReadonlySet<string>) => EntornoSecreto
     soltar: (ficha: string | null) => boolean
   } | null
   binarios: () => BinariosSsh
@@ -120,7 +122,7 @@ function sshHermano(scp: string, plataforma: Plataforma): string {
 }
 
 /** Qué decirle al agente cuando ssh salió con 255 y dejó escrito por qué. */
-function pistaDe(motivo: MotivoSalidaTerminal, sinContestar: boolean): string {
+function pistaDe(motivo: MotivoSalidaTerminal, sinContestar: boolean, pistaSinFrase: () => string | null): string {
   if (motivo === 'ssh-huella-cambiada') {
     return (
       'La huella del servidor no es la que se confirmó: puede que lo reinstalaran o que no sea el equipo de siempre. ' +
@@ -130,7 +132,7 @@ function pistaDe(motivo: MotivoSalidaTerminal, sinContestar: boolean): string {
   if (motivo === 'ssh-autenticacion') {
     return sinContestar
       ? 'El servidor pidió algo que Tessera no contesta (un código o un segundo factor): esa conexión solo la puede usar el usuario desde la terminal.'
-      : 'El servidor rechazó las credenciales guardadas. No pidas la contraseña: díselo al usuario.'
+      : (pistaSinFrase() ?? 'El servidor rechazó las credenciales guardadas. No pidas la contraseña: díselo al usuario.')
   }
   if (motivo === 'ssh-algoritmos') return 'El equipo solo ofrece algoritmos antiguos que el cliente SSH ya no acepta: díselo al usuario.'
   return 'No se llega al equipo o se cortó la conexión: comprueba con el usuario la red o la VPN.'
@@ -190,15 +192,14 @@ export class PuenteTssh {
 
   /** Lo que la conexión necesita y no tiene: su secreto, o el programa que lo da. */
   private problemaDeSecreto(dto: SshConexion): Rechazo | null {
-    if (!pideSecretoSsh(dto)) return null
-    const una = dto.metodo === 'clave' ? 'la frase de su clave' : 'una contraseña'
-    const la = dto.metodo === 'clave' ? 'La frase de la clave' : 'La contraseña'
     const estado = estadoSecreto(dto)
+    if (estado === 'no-hace-falta' || fraseSinSecreto(dto) !== null) return null
+    const una = dto.metodo === 'clave' ? 'la frase de su clave' : 'una contraseña'
     if (estado === 'falta') {
       return noUsable(`La conexión "${dto.alias}" necesita ${una} y no tiene ninguna guardada. No la pidas: el usuario puede guardarla editando la conexión, o conectarse él desde la terminal de Tessera.`)
     }
     if (estado === 'ilegible') {
-      return noUsable(`${la} guardada de "${dto.alias}" no se puede leer en este equipo (${nombresSistema(this.d.plataforma).almacenSecretos}). No la pidas: díselo al usuario, que tiene que volver a guardarla editando la conexión.`)
+      return noUsable(`La contraseña guardada de "${dto.alias}" no se puede leer en este equipo (${nombresSistema(this.d.plataforma).almacenSecretos}). No la pidas: díselo al usuario, que tiene que volver a guardarla editando la conexión.`)
     }
     if (this.d.askpass === null || !this.d.existe(this.d.programaAskpass)) {
       return noUsable(`Tessera no puede dar ahora ${una} de "${dto.alias}": falta su programa de contraseñas. Díselo al usuario.`)
@@ -276,9 +277,11 @@ export class PuenteTssh {
     if (problema !== null || b.ssh === null) return this.rechazar(s, uso, c.alias, problema ?? noUsable(mensajeSinSsh(this.d.plataforma)))
     const saltos = this.saltos(c, s.profileId)
     if ('error' in saltos) return this.rechazar(s, uso, c.alias, saltos)
-    const secreto = this.secretoPara(elegida.dto, c, saltos)
+    const dtos = [elegida.dto, ...saltos.dtos]
+    const sinFrase = new Set(dtos.filter((dto) => fraseSinSecreto(dto) !== null).map((dto) => dto.id))
+    const secreto = this.secretoPara(c, saltos.cadena, dtos, sinFrase)
     if (secreto !== null && 'error' in secreto) return this.rechazar(s, uso, c.alias, secreto)
-    const linea = this.lineaConFicha({ c, cadena: saltos.cadena, uso, ssh: b.ssh, scp: b.scp, cita: citaDe(this.d.plataforma, b.origen) }, secreto, p)
+    const linea = this.lineaConFicha({ c, cadena: saltos.cadena, sinFrase, uso, ssh: b.ssh, scp: b.scp, cita: citaDe(this.d.plataforma, b.origen) }, secreto, p)
     this.auditar(s, uso, c.alias, 'inicio')
     return {
       ok: true,
@@ -293,11 +296,11 @@ export class PuenteTssh {
 
   /**
    * El secreto que dará el programa de contraseñas (el de la conexión y el de sus bastiones); `null` si ninguno
-   * lo pide, o por qué no se puede.
+   * lo tiene guardado y legible, o por qué no se puede.
    */
-  private secretoPara(dto: SshConexion, c: ConexionSshPersistida, saltos: { cadena: ConexionSshPersistida[]; dtos: SshConexion[] }): EntornoSecreto | Rechazo | null {
-    if (![dto, ...saltos.dtos].some(pideSecretoSsh) || this.d.askpass === null) return null
-    const secreto = this.d.askpass.entorno(c, FICHA_AGENTE, false, saltos.cadena)
+  private secretoPara(c: ConexionSshPersistida, cadena: readonly ConexionSshPersistida[], dtos: readonly SshConexion[], sinFrase: ReadonlySet<string>): EntornoSecreto | Rechazo | null {
+    if (!dtos.some((dto) => estadoSecreto(dto) === 'guardado') || this.d.askpass === null) return null
+    const secreto = this.d.askpass.entorno(c, FICHA_AGENTE, false, cadena, sinFrase)
     if (secreto.conAskpass) return secreto
     // El motivo concreto (pensado para una persona) va al registro; al agente, qué hacer.
     this.log(`tssh conexion=${c.id}: ${secreto.aviso ?? 'sin programa de contraseñas'}`)
@@ -322,7 +325,7 @@ export class PuenteTssh {
     const comandoProxy =
       l.cadena.length === 0 || this.d.configSaltos === undefined
         ? undefined
-        : proxyDeSaltos(l.cadena, { modo: 'agente', conAskpass, conDialogo: false, ssh, cita: l.cita }, {
+        : proxyDeSaltos(l.cadena, { modo: 'agente', conAskpass, sinFrase: l.sinFrase, conDialogo: false, ssh, cita: l.cita }, {
             rutaHuellas: this.d.rutaHuellas,
             rutaClave: this.d.rutaClave,
             existe: this.d.existe,
@@ -334,7 +337,7 @@ export class PuenteTssh {
       rutaHuellas: this.d.rutaHuellas(c.id),
       rutaClave: c.metodo === 'clave' ? this.d.rutaClave(c.id) : undefined,
       plataforma: this.d.plataforma,
-      conAskpass,
+      conAskpass: conAskpass && !l.sinFrase.has(c.id),
       ...(comandoProxy === undefined ? {} : { comandoProxy })
     }
     if (uso === 'cp' && scp !== null) {
@@ -348,17 +351,56 @@ export class PuenteTssh {
     return { ok: false, error: r.error, codigo: r.codigo }
   }
 
+  /** La conexión de ese alias y sus bastiones, del más cercano al más lejano; vacía si no está disponible. */
+  private cadenaDe(alias: string, s: SesionDelPuente): SshConexion[] {
+    const lista = this.d.listar(s.profileId)
+    const elegida = this.elegir(catalogoAgentes(lista, s.profileId), alias)
+    if ('error' in elegida) return []
+    const cadena: SshConexion[] = []
+    let dto: SshConexion | undefined = elegida.dto
+    while (dto !== undefined && !cadena.includes(dto)) {
+      cadena.push(dto)
+      const saltoId: string | null = dto.saltoId
+      dto = lista.conexiones.find((c) => c.profileId === s.profileId && c.id === saltoId)
+    }
+    return cadena
+  }
+
+  /**
+   * La pista de un rechazo cuando el rechazado (la conexión o uno de sus bastiones) es de clave y su frase no
+   * se puede dar; `null` si no es el caso. Si ssh no dejó escrito a quién rechazó, solo se atribuye cuando no
+   * se puede culpar a quien no es: sin saltos, o con toda la cadena sin frase.
+   */
+  private pistaSinFrase(alias: string, cola: string, s: SesionDelPuente): string | null {
+    const cadena = this.cadenaDe(alias, s)
+    const rechazo = ultimoRechazo(cola)
+    let sospechosas: SshConexion[]
+    if (rechazo !== null) {
+      sospechosas = (rechazo.deBastion ? cadena.slice(1) : cadena.slice(0, 1)).filter((dto) => esSuDestino(rechazo.destino, dto))
+    } else {
+      sospechosas = cadena.length === 1 || cadena.every((dto) => fraseSinSecreto(dto) !== null) ? cadena : []
+    }
+    for (const dto of sospechosas) {
+      const estado = fraseSinSecreto(dto)
+      if (estado === null) continue
+      const frase = estado === 'falta' ? 'no la tiene guardada' : 'no la puede leer en este equipo'
+      return `No se entró en "${dto.alias}": su clave tiene frase, Tessera ${frase} y ssh no pudo usar la clave desde el agente SSH del equipo (no está cargada, el servidor no la acepta o es un archivo PEM antiguo, que ssh no usa desde el agente). No la pidas: el usuario puede guardar la frase editando la conexión o cargar la clave en el agente SSH con ssh-add.`
+    }
+    return null
+  }
+
   /** `ssh.terminar`: revoca la ficha, apunta cómo acabó y, si ssh falló con 255, por qué y qué decir. */
   private terminar(p: Record<string, unknown>, s: SesionDelPuente): RespuestaOperacion {
     const ficha = texto(p.ficha)
     const sinContestar = ficha !== '' && this.d.askpass !== null ? this.d.askpass.soltar(ficha) : false
     const codigo = typeof p.codigo === 'number' && Number.isInteger(p.codigo) ? p.codigo : null
     const ms = typeof p.ms === 'number' && Number.isFinite(p.ms) && p.ms >= 0 ? Math.round(p.ms) : null
-    const motivo = clasificarSalidaSsh(codigo, texto(p.cola).slice(-MAX_COLA), this.d.plataforma, this.d.carpetaHuellas)
+    const cola = texto(p.cola).slice(-MAX_COLA)
+    const motivo = clasificarSalidaSsh(codigo, cola, this.d.plataforma, this.d.carpetaHuellas)
     const tope = p.tope === true ? ' tope' : ''
     this.auditar(s, usoDe(p.uso) ?? 'run', texto(p.alias), `codigo=${codigo ?? '-'} ms=${ms ?? '-'}${tope}${motivo ? ` motivo=${motivo}` : ''}`)
     if (motivo === undefined) return { ok: true }
-    return { ok: true, motivo, pista: pistaDe(motivo, sinContestar) }
+    return { ok: true, motivo, pista: pistaDe(motivo, sinContestar, () => this.pistaSinFrase(texto(p.alias), cola, s)) }
   }
 
   /** `ssh.diagnostico`: lo que `tssh doctor` no puede ver desde fuera, y la conexión de un alias si lo trae. */

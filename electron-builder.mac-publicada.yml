@@ -1,0 +1,10 @@
+# La publicación exige Developer ID, runtime endurecido y un tique grapado.
+extends: ./electron-builder.yml
+forceCodeSigning: true
+beforePack: scripts/comprobarFirmaMac.mjs
+mac:
+  identity: '(95V26YJ4L9)'
+  hardenedRuntime: true
+  notarize: true
+  entitlements: build/derechos-mac.plist
+  entitlementsInherit: build/derechos-mac-heredados.plist

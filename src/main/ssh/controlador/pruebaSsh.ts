@@ -8,7 +8,7 @@
 
 import { plataformaActual, type Plataforma } from '../../../shared/plataforma.ts'
 import type { SshHuella, SshMotivoPrueba, SshResultadoPrueba } from '../../../shared/ssh-ipc.ts'
-import { clasificarSalidaSsh, esSalidaDeFalloSsh } from '../clasificacionSalida.ts'
+import { clasificarSalidaSsh, esSalidaDeFalloSsh, ultimoRechazo } from '../clasificacionSalida.ts'
 import type { SalidaCorta } from '../formatoClave.ts'
 import { txSsh } from '../textos.ts'
 
@@ -64,6 +64,15 @@ export function huellaPresentada(errores: string): SshHuella | undefined {
 }
 
 /**
+ * Lo que se cuenta de la salida. El rechazo de un bastión no dice que se llegara al destino, y quien lo nombra
+ * es su mensaje, no el cierre que le sigue.
+ */
+function loQueCuenta(motivo: SshMotivoPrueba, errores: string): { deBastion: boolean; texto: string } {
+  const rechazo = motivo === 'ssh-autenticacion' ? ultimoRechazo(errores) : null
+  return rechazo?.deBastion === true ? { deBastion: true, texto: rechazo.mensaje } : { deBastion: false, texto: errores }
+}
+
+/**
  * El resultado de «Probar» a partir de lo que dijo ssh. Solo el 255 (y en Windows el -1) es un fallo de ssh:
  * cualquier otro código lo dio el otro lado, así que ssh ENTRÓ (una cuenta con ForceCommand, git-shell o un
  * equipo de red que no acepta `exit 0`). Puro.
@@ -75,13 +84,14 @@ export function resultadoPrueba(s: SalidaSsh, x: ContextoResultadoPrueba): SshRe
   const falloSsh = esSalidaDeFalloSsh(s.codigo, plataforma)
   if (s.codigo !== null && !falloSsh) return { ...base, ok: true, soloAlcance: false }
   const motivo: SshMotivoPrueba = (falloSsh ? clasificarSalidaSsh(s.codigo, s.errores, plataforma, undefined, { sinConfirmar: true }) : undefined) ?? 'otro'
-  if (motivo === 'ssh-autenticacion' && x.soloAlcance && !x.preguntaSinContestar) return { ...base, ok: true, soloAlcance: true }
+  const contado = loQueCuenta(motivo, s.errores)
+  if (motivo === 'ssh-autenticacion' && x.soloAlcance && !x.preguntaSinContestar && !contado.deBastion) return { ...base, ok: true, soloAlcance: true }
   const nueva = motivo === 'ssh-huella-cambiada' ? huellaPresentada(s.errores) : undefined
   return {
     ...base,
     ok: false,
     motivo,
-    detalle: detalleSinRutas(s.errores, s.codigo),
+    detalle: detalleSinRutas(contado.texto, s.codigo),
     ...(nueva !== undefined ? { huellaNueva: nueva } : {}),
     ...(x.preguntaSinContestar ? { preguntaSinContestar: true as const } : {})
   }

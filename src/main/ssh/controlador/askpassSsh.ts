@@ -117,11 +117,12 @@ export class AskpassSsh {
    * El entorno de un ssh que usará el secreto guardado de `c` (y el de sus bastiones, `saltos`), con una ficha
    * de `uso`. Una pestaña cuyo servidor ya pidió algo que Tessera no contesta se lanza sin él (`pestana`);
    * «Probar» lo intenta igual. Con bastiones y diálogo, como el explorador SFTP: un bastión no tiene terminal
-   * en la que teclear, así que lo que Tessera no contesta va al diálogo.
+   * en la que teclear, así que lo que Tessera no contesta va al diálogo. Los miembros de `sinFrase` van
+   * en BatchMode y no necesitan un secreto legible para que otro miembro de la cadena pueda usar su secreto.
    */
-  entorno(c: ConexionSshPersistida, uso: UsoFicha, pestana: boolean, saltos: readonly ConexionSshPersistida[] = []): EntornoSecreto {
+  entorno(c: ConexionSshPersistida, uso: UsoFicha, pestana: boolean, saltos: readonly ConexionSshPersistida[] = [], sinFrase?: ReadonlySet<string>): EntornoSecreto {
     if (saltos.length > 0 && uso.dialogo === true && this.d.dialogo !== undefined && this.sinPrograma() === null) return this.conPrograma(c, uso, saltos)
-    const conSecreto = [c, ...saltos].filter(tieneSecreto)
+    const conSecreto = [c, ...saltos].filter((x) => !sinFrase?.has(x.id) && tieneSecreto(x))
     if (conSecreto.length === 0) return SIN_SECRETO
     const ilegible = conSecreto.find((x) => this.d.secretoDe(x.id) === null)
     const t = txSsh().askpass

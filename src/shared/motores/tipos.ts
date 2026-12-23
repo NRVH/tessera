@@ -43,8 +43,9 @@ export type CampoConexion =
  *   - 'database': la base, OPCIONAL en SQL Server (el árbol híbrido: sin base fija, un
  *     nivel «Bases»); en Oracle va en su grupo excluyente y en PG es obligatoria.
  *   - 'instancia': instancia con nombre; con ella el puerto no se usa (SQL Browser).
- *   - 'autenticacion': 'sql' | 'ntlm' (`DbAutenticacion`); con 'ntlm', `dominio` pasa a
- *     obligatorio (`pideDominio` de `motores/index.ts`).
+ *   - 'autenticacion': 'sql' | 'ntlm' | 'entraPrincipal' (`DbAutenticacion`); con 'ntlm',
+ *     `dominio` pasa a obligatorio (`pideDominio` de `motores/index.ts`), y con
+ *     'entraPrincipal' el cifrado verificado (`exigeCifradoVerificado`).
  *   - 'dominio', 'tls': ver `ConexionBd`.
  *   - 'user': el usuario, OPCIONAL en MongoDB y Redis: los dos se conectan
  *     sin autenticar si el servidor lo permite, y Redis admite la clave SIN usuario (el

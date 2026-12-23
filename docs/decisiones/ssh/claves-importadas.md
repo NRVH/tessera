@@ -29,7 +29,9 @@ archivo ANTES de expandir `%`: con el `%` doblado no lo encuentra y sigue con la
   arrancar y al importar se barren las provisionales SIN ficha viva y de más de media hora: la copia nace antes que su
   ficha, y por su fecha sola caería la de una ficha viva.
 - En la línea: `-o IdentityFile="<copia>"` (barras normales y `%` doblado), `IdentitiesOnly=yes` y solo `publickey`.
-  Sin la copia no hay línea: ssh nunca cae a las claves por defecto. La frase se guarda o se teclea (`askpass-y-secretos.md`).
+  Sin la copia no hay línea: ssh nunca cae a las claves por defecto. La frase se puede guardar o teclear en la terminal
+  (`askpass-y-secretos.md`). Si la clave está cargada en el agente SSH del equipo, también se puede usar desde `tssh` sin
+  guardar la frase (`tssh-y-agentes.md`).
 
 ## Descartes
 

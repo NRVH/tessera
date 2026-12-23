@@ -144,7 +144,9 @@ export function lanzarRelevoMac(o: LanzamientoRelevoMac): boolean {
     const hijo = spawn('/bin/sh', [guion], {
       detached: true,
       stdio: 'ignore',
-      cwd: os.tmpdir()
+      cwd: os.tmpdir(),
+      // La verificación de firma debe usar el codesign del sistema.
+      env: { ...process.env, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }
     })
     hijo.unref()
     o.log(

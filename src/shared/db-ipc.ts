@@ -33,11 +33,14 @@ export type DbMotor = DbMotorSql | DbMotorDocumentos | DbMotorClaves
  * `autenticacion` (`conexion.opcionales` de su descriptor):
  *   - 'sql': usuario y contraseña del propio servidor (un login de SQL Server);
  *   - 'ntlm': una cuenta de DOMINIO con su contraseña (NTLM, que el driver habla en JS puro y
- *     funciona igual desde cualquier sistema); pide además `dominio`.
+ *     funciona igual desde cualquier sistema); pide además `dominio`;
+ *   - 'entraPrincipal': una entidad de servicio de Microsoft Entra: `user` es el id de la
+ *     aplicación (cliente) y la contraseña, su secreto de cliente. El inquilino lo dice el
+ *     servidor al iniciar sesión, y exige cifrar y verificar el certificado.
  * Ausente = 'sql'. La autenticación INTEGRADA (Kerberos/SSPI con la sesión del usuario, sin
- * escribir la clave) y Entra ID no están soportadas: serían valores nuevos de esta unión, y cada `switch` que la mire (con `nunca`) tendrá que decidir.
+ * escribir la clave) y los demás modos de Entra no están soportados: serían valores nuevos de esta unión, y cada `switch` que la mire (con `nunca`) tendrá que decidir.
  */
-export type DbAutenticacion = 'sql' | 'ntlm'
+export type DbAutenticacion = 'sql' | 'ntlm' | 'entraPrincipal'
 
 /**
  * El cifrado de la conexión, para los motores que declaran `tls`:

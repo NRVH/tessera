@@ -25,6 +25,7 @@ export interface DependenciasLineaSaltos {
 export interface PeticionSaltos {
   modo: ModoLineaSsh
   conAskpass: boolean
+  sinFrase?: ReadonlySet<string>
   conDialogo: boolean
   ssh: EjecutableSsh
   cita: CitaProxy
@@ -58,6 +59,7 @@ export function proxyDeSaltos(cadena: readonly ConexionSshPersistida[], p: Petic
     modo: p.modo,
     plataforma: d.plataforma,
     conAskpass: p.conAskpass,
+    sinFrase: p.sinFrase,
     conDialogo: p.conDialogo,
     rutaHuellas: d.rutaHuellas,
     rutaClave: (id) => d.rutaClave(id),

@@ -2,7 +2,7 @@
 // Los textos de `tdb` que lee una persona o el agente (ayuda, errores, avisos y la salida de
 // texto), en español y en inglés. `textosTdb()` elige por `TESSERA_IDIOMA`, que deja el main en
 // el entorno: 'en' es inglés y cualquier otra cosa, español. Los valores del `--json` no pasan
-// por aquí. Sin dependencias; lo usan los `tdb*.cjs`.
+// por aquí. Sin dependencias; lo usan los `tdb*.cjs` y los errores de Entra del adaptador de SQL Server.
 // Decisiones: docs/decisiones/app/idioma.md
 // =============================================================================
 'use strict'
@@ -356,7 +356,34 @@ ${documentos}${claves}`,
     `No se pudo instalar ${nombre}: ${motivo}\n` +
     `    Alternativa: descárguelo manualmente y regístrelo con "Seleccionar carpeta…" en\n` +
     `    "Clientes de base de datos", en el diálogo de la conexión (vista Bases de datos).`,
-  subcomandoDriver: (sub) => `Subcomando de driver desconocido: "${sub}". Use ls | install.`
+  subcomandoDriver: (sub) => `Subcomando de driver desconocido: "${sub}". Use ls | install.`,
+  // --- SQL Server con Microsoft Entra (entraSqlserver.cjs, sqlserverComun.cjs, sqlserver.cjs) ---
+  entra: {
+    modoTdb: 'nativo, Microsoft Entra (entidad de servicio)',
+    sinIdAplicacion: 'La conexión usa Microsoft Entra pero no tiene el id. de la aplicación.',
+    sinSecreto: 'La conexión usa Microsoft Entra pero no tiene el secreto de cliente.',
+    sinCifradoVerificado:
+      'Con Microsoft Entra la conexión tiene que cifrarse y verificar el certificado del servidor: el token de acceso viaja al servidor. Edite la conexión.',
+    sinToken: 'Microsoft Entra no concedió el token de acceso.',
+    rechazoToken: (causa) => `Microsoft Entra no concedió el token de acceso: ${causa}`,
+    sinDetalle: 'sin detalle',
+    respuestaSinToken: 'respuesta sin token',
+    destinoNoAdmitido: (motivo) =>
+      `El servidor pidió iniciar sesión con Microsoft Entra en un destino no admitido (${motivo}); no se envió el secreto.`,
+    motivoSinInquilino: 'no indicó el inquilino ni el recurso',
+    motivoNoEsUrl: 'la dirección de inicio de sesión no es una URL',
+    motivoSinHttps: 'no usa https',
+    motivoUsuarioOPuerto: 'lleva usuario o puerto',
+    motivoConsultaOFragmento: 'lleva consulta o fragmento',
+    motivoHostAjeno: (host) => `el host ${host} no es de Microsoft Entra`,
+    motivoRutaNoInquilino: 'la ruta no es solo el identificador del inquilino',
+    motivoRecursoAjeno: (recurso) => `el recurso ${recurso} no es el de SQL`,
+    motivoAlcanceAjeno: 'el alcance pedido no es el del recurso',
+    otraVersionTedious: (esperada, instalada) =>
+      `El inicio de sesión con Microsoft Entra está escrito para tedious ${esperada} y está instalado ${instalada}.`,
+    sinFedAuthInfo: (version) =>
+      `tedious ${version} no expone la respuesta de autenticación federada: no se puede iniciar sesión con Microsoft Entra.`
+  }
 }
 
 /** Los estados del puente de `ctx.puente` (valores internos) tal como se leen en inglés. */
@@ -706,7 +733,33 @@ ${documentos}${claves}`,
     `Could not install ${nombre}: ${motivo}\n` +
     `    Alternative: download it manually and register it with "Select folder…" in\n` +
     `    "Database clients", in the connection dialog (Databases view).`,
-  subcomandoDriver: (sub) => `Unknown driver subcommand: "${sub}". Use ls | install.`
+  subcomandoDriver: (sub) => `Unknown driver subcommand: "${sub}". Use ls | install.`,
+  entra: {
+    modoTdb: 'native, Microsoft Entra (service principal)',
+    sinIdAplicacion: 'The connection uses Microsoft Entra but has no application ID.',
+    sinSecreto: 'The connection uses Microsoft Entra but has no client secret.',
+    sinCifradoVerificado:
+      'With Microsoft Entra the connection must be encrypted and verify the server certificate: the access token is sent to the server. Edit the connection.',
+    sinToken: 'Microsoft Entra did not grant the access token.',
+    rechazoToken: (causa) => `Microsoft Entra did not grant the access token: ${causa}`,
+    sinDetalle: 'no details',
+    respuestaSinToken: 'response without a token',
+    destinoNoAdmitido: (motivo) =>
+      `The server asked to sign in with Microsoft Entra at a destination that is not allowed (${motivo}); the secret was not sent.`,
+    motivoSinInquilino: 'it did not specify the tenant or the resource',
+    motivoNoEsUrl: 'the sign-in address is not a URL',
+    motivoSinHttps: 'it does not use https',
+    motivoUsuarioOPuerto: 'it includes a user or a port',
+    motivoConsultaOFragmento: 'it includes a query or a fragment',
+    motivoHostAjeno: (host) => `the host ${host} is not a Microsoft Entra host`,
+    motivoRutaNoInquilino: 'the path is not just the tenant identifier',
+    motivoRecursoAjeno: (recurso) => `the resource ${recurso} is not the SQL one`,
+    motivoAlcanceAjeno: 'the requested scope is not the resource scope',
+    otraVersionTedious: (esperada, instalada) =>
+      `Signing in with Microsoft Entra is written for tedious ${esperada}, and ${instalada} is installed.`,
+    sinFedAuthInfo: (version) =>
+      `tedious ${version} does not expose the federated authentication response: cannot sign in with Microsoft Entra.`
+  }
 }
 
 /** Los textos del idioma de esta invocación: inglés solo con `TESSERA_IDIOMA=en`. */

@@ -50,7 +50,7 @@ const es: Articulo = {
           soloEn: ['windows']
         },
         {
-          p: 'Tessera sustituye la aplicación en su carpeta. Cuando lo hace con la aplicación cerrada, una notificación avisa al empezar y otra al terminar, con el resultado. Si la aplicación está en una carpeta sin permiso de escritura, no puede instalarse automáticamente y ofrece descargar la versión nueva para sustituirla manualmente. Después de cada actualización, el Llavero pregunta una vez si Tessera puede usar sus contraseñas: pulse **Permitir siempre**.',
+          p: 'Tessera sustituye la aplicación en su carpeta. Cuando lo hace con la aplicación cerrada, una notificación avisa al empezar y otra al terminar, con el resultado. Si la aplicación está en una carpeta sin permiso de escritura, no puede instalarse automáticamente y ofrece descargar la versión nueva para sustituirla manualmente. Al pasar a la primera versión firmada con Developer ID, macOS vuelve a pedirle los permisos que había concedido. Cuando el Llavero pida acceso a sus contraseñas guardadas, pulse **Permitir siempre**.',
           soloEn: ['mac']
         },
         {
@@ -138,7 +138,7 @@ const en: Articulo = {
           soloEn: ['windows']
         },
         {
-          p: 'Tessera replaces the app in its folder. When it does this with the app closed, one notification tells you when it starts and another when it finishes, with the result. If the app is in a folder without write permission, it cannot install the update automatically and offers the new version as a download, so that you can replace it manually. After each update, Keychain asks once whether Tessera can use its passwords: click **Always Allow**.',
+          p: 'Tessera replaces the app in its folder. When it does this with the app closed, one notification tells you when it starts and another when it finishes, with the result. If the app is in a folder without write permission, it cannot install the update automatically and offers the new version as a download, so that you can replace it manually. When you move to the first version signed with Developer ID, macOS asks again for the permissions you previously granted. When Keychain asks for access to your saved passwords, click **Always Allow**.',
           soloEn: ['mac']
         },
         {

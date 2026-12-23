@@ -10,6 +10,8 @@
 
 const exactos = require('./exactosSqlserver.cjs')
 const celdasSqlserver = require('./celdasSqlserver.cjs')
+const entra = require('./entraSqlserver.cjs')
+const { textosTdb } = require('./textosTdb.cjs')
 const { certificadosDeConfianza, causaTls, mensajeCertificado, servidorDeMensaje } = require('./tlsComun.cjs')
 
 /** La versión de tedious contra la que se escribió y se probó el parche de valores exactos. */
@@ -31,11 +33,18 @@ const TOPE_BLOQUEO_MS = 10000
 const CODIGO_BLOQUEO = '1222'
 /** Infos del servidor que no son salida del usuario: 5701 (cambio de base), 5703 (idioma). */
 const INFOS_DE_CONTEXTO = Object.freeze([5701, 5703])
+/** La edición del motor, que cada sesión lee al abrir junto a lo demás. */
+const SQL_EDICION = "CAST(SERVERPROPERTY('EngineEdition') AS int)"
+/**
+ * La edición de los puntos de conexión SQL de análisis: hablan TDS pero rechazan `SET XACT_ABORT`
+ * y pueden negar por política las vistas de transacciones aunque se tenga VIEW SERVER STATE.
+ */
+const EDICION_ANALITICA = 11
 
 // --- Autenticación (copia CJS de `shared/motores/autenticacion.ts`) --------------------
 
 /** Los valores de `DbAutenticacion` (= `AUTENTICACIONES` de shared; lo cruza el test). */
-const AUTENTICACIONES = Object.freeze(['sql', 'ntlm'])
+const AUTENTICACIONES = Object.freeze(['sql', 'ntlm', 'entraPrincipal'])
 
 function nunca(valor, contexto) {
   throw new Error(`Caso sin contemplar en ${contexto}: ${JSON.stringify(valor)}`)
@@ -53,8 +62,23 @@ function pideDominio(a) {
       return false
     case 'ntlm':
       return true
+    case 'entraPrincipal':
+      return false
     default:
       return nunca(a, 'pideDominio')
+  }
+}
+
+/** ¿Exige esta autenticación cifrar y verificar el certificado? (= `exigeCifradoVerificado` de shared). */
+function exigeCifradoVerificado(a) {
+  switch (a) {
+    case 'sql':
+    case 'ntlm':
+      return false
+    case 'entraPrincipal':
+      return true
+    default:
+      return nunca(a, 'exigeCifradoVerificado')
   }
 }
 
@@ -62,7 +86,8 @@ function pideDominio(a) {
 
 /**
  * Un error con código de Tessera ('TESSERA-MSSQL-…'). Códigos: CONFIG (la conexión guardada
- * no se puede usar), CERTIFICADO, INSTANCIA, SIN-RESPUESTA, RECHAZADA, EXACTOS.
+ * no se puede usar), CERTIFICADO, INSTANCIA, SIN-RESPUESTA, RECHAZADA, EXACTOS, y los de
+ * Microsoft Entra (`entraSqlserver.cjs`): ENTRA, ENTRA-SERVIDOR y ENTRA-DRIVER.
  */
 function errorSqlServer(codigo, mensaje, extra) {
   const e = new Error(mensaje)
@@ -82,22 +107,45 @@ function tlsDe(con) {
   return { cifrar: true, confiarCertificado: false }
 }
 
-/**
- * La autenticación de tedious: 'sql' (login del servidor, `type: 'default'`) o 'ntlm' (cuenta
- * de dominio con su clave). Lanza TESSERA-MSSQL-CONFIG si no se puede usar: mejor eso que
- * mandar la clave como otra cuenta.
- */
-function autenticacionTedious(con, secreto) {
+/** La autenticación de una conexión: la guardada o, sin ella, 'sql'. Lanza TESSERA-MSSQL-CONFIG si es desconocida. */
+function autenticacionDeConexion(con) {
   const autenticacion = con.autenticacion === undefined || con.autenticacion === null ? 'sql' : con.autenticacion
   if (!esAutenticacion(autenticacion)) {
     throw errorSqlServer('CONFIG', `Autenticación desconocida: "${String(autenticacion)}". Actualiza Tessera o edita la conexión.`)
   }
+  return autenticacion
+}
+
+/** Entidad de servicio de Entra: `user` es el id de la aplicación y el secreto, el suyo. */
+function autenticacionEntra(usuario, clave, fabricaEntra) {
+  const idAplicacion = usuario.trim()
+  if (!idAplicacion) throw errorSqlServer('CONFIG', textosTdb().entra.sinIdAplicacion)
+  if (!clave) throw errorSqlServer('CONFIG', textosTdb().entra.sinSecreto)
+  const credencial = new entra.CredencialEntra({ idAplicacion, secreto: clave, fabrica: fabricaEntra })
+  return { type: 'token-credential', options: { credential: credencial } }
+}
+
+/**
+ * La autenticación de tedious: 'sql' (login del servidor, `type: 'default'`), 'ntlm' (cuenta
+ * de dominio con su clave) o 'entraPrincipal' (`token-credential` con `CredencialEntra`). Lanza
+ * TESSERA-MSSQL-CONFIG si no se puede usar: mejor eso que mandar la clave como otra cuenta.
+ */
+function autenticacionTedious(con, autenticacion, secreto, fabricaEntra) {
   const usuario = typeof con.user === 'string' ? con.user : ''
   const clave = typeof secreto === 'string' ? secreto : ''
-  if (!pideDominio(autenticacion)) return { type: 'default', options: { userName: usuario, password: clave } }
-  const dominio = typeof con.dominio === 'string' ? con.dominio.trim() : ''
-  if (!dominio) throw errorSqlServer('CONFIG', 'La conexión usa una cuenta de dominio pero no tiene el dominio.')
-  return { type: 'ntlm', options: { userName: usuario, password: clave, domain: dominio } }
+  switch (autenticacion) {
+    case 'sql':
+      return { type: 'default', options: { userName: usuario, password: clave } }
+    case 'ntlm': {
+      const dominio = typeof con.dominio === 'string' ? con.dominio.trim() : ''
+      if (!dominio) throw errorSqlServer('CONFIG', 'La conexión usa una cuenta de dominio pero no tiene el dominio.')
+      return { type: 'ntlm', options: { userName: usuario, password: clave, domain: dominio } }
+    }
+    case 'entraPrincipal':
+      return autenticacionEntra(usuario, clave, fabricaEntra)
+    default:
+      return nunca(autenticacion, 'autenticacionTedious')
+  }
 }
 
 /** Las opciones de tedious de una conexión (ver `opcionesConexion`). */
@@ -111,8 +159,9 @@ function opcionesTedious(con, t, o) {
     // 0 = SIN tope: el de fábrica de tedious, 15 s, mata una consulta larga.
     requestTimeout: Number.isInteger(o.requestTimeoutMs) && o.requestTimeoutMs > 0 ? o.requestTimeoutMs : 0,
     cancelTimeout: TIMEOUT_CANCELAR_MS,
-    // Con XACT_ABORT, un Stop revierte la transacción entera; sin él, sobrevive.
-    abortTransactionOnError: false,
+    // Sin `SET XACT_ABORT` en el SQL inicial: un servidor que lo rechaza dejaría sin aplicar el lote
+    // entero (idioma, formato de fecha, TEXTSIZE). Lo manda cada sesión al abrir (`sqlTrasAbrir`).
+    abortTransactionOnError: null,
     language: IDIOMA,
     dateFormat: FORMATO_FECHA,
     // Tres columnas llamadas 'b' conviven (una sin nombre llega como '') y las filas van en flujo.
@@ -136,18 +185,25 @@ function opcionesTedious(con, t, o) {
 /**
  * La configuración de tedious (`new Connection(config)`) de una conexión del registro
  * (`ConexionTrabajador` o la entrada que lee `tdb`). Lanza TESSERA-MSSQL-CONFIG si la entrada
- * no se puede usar (una autenticación desconocida, NTLM sin dominio).
+ * no se puede usar (una autenticación desconocida, NTLM sin dominio, Entra sin cifrado verificado).
  *
  * `o`: { requestTimeoutMs (0 = sin tope, el de por defecto), textsize (bytes; sin él, el de
- * tedious), cas (las CA, de `certificadosDeConfianza`; null = las de Node), appName }.
+ * tedious), cas (las CA, de `certificadosDeConfianza`; null = las de Node), appName,
+ * fabricaEntra (solo las pruebas: la credencial de Entra sin red) }.
  */
 function opcionesConexion(con, secreto, o = {}) {
   if (!con || typeof con.host !== 'string' || con.host.trim() === '') {
     throw errorSqlServer('CONFIG', 'La conexión no tiene servidor.')
   }
-  const autenticacion = autenticacionTedious(con, secreto)
-  const opciones = opcionesTedious(con, tlsDe(con), o)
-  return { server: con.host.trim(), authentication: autenticacion, options: opciones }
+  const autenticacion = autenticacionDeConexion(con)
+  const t = tlsDe(con)
+  // El token de acceso viaja al servidor: solo a uno con canal cifrado y certificado verificado.
+  if (exigeCifradoVerificado(autenticacion) && (!t.cifrar || t.confiarCertificado)) {
+    throw errorSqlServer('CONFIG', textosTdb().entra.sinCifradoVerificado)
+  }
+  const tedious = autenticacionTedious(con, autenticacion, secreto, o.fabricaEntra)
+  const opciones = opcionesTedious(con, t, o)
+  return { server: con.host.trim(), authentication: tedious, options: opciones }
 }
 
 /**
@@ -172,6 +228,25 @@ function sqlInicioSesion(proposito) {
   }
 }
 
+/**
+ * Lo que se manda en un lote APARTE tras leer la edición (`SQL_EDICION`) y antes de cualquier
+ * sentencia del usuario: `SET XACT_ABORT OFF`, aunque el servidor lo traiga encendido por
+ * configuración (con él, un Stop revierte la transacción entera). '' en la edición analítica, que
+ * lo rechaza; una edición desconocida o ilegible cuenta como SQL Server.
+ */
+function sqlTrasAbrir(edicion) {
+  return Number(edicion) === EDICION_ANALITICA ? '' : 'SET XACT_ABORT OFF'
+}
+
+/**
+ * ¿Se puede sondear la transacción por sus vistas (`sys.dm_tran_*`) con VIEW SERVER STATE? No en la
+ * edición analítica: allí la vista falla, y una sonda que falla dentro de la transacción del
+ * usuario puede revertirla.
+ */
+function admiteSondaTransaccion(edicion) {
+  return Number(edicion) !== EDICION_ANALITICA
+}
+
 // --- Conectar -----------------------------------------------------------------------------
 
 /** tedious, cargado cuando hace falta (tarda ~170 ms; una sesión de Oracle no debe pagarlo). */
@@ -183,7 +258,8 @@ function cargarTedious() {
  * Conecta y resuelve el `Connection` de tedious ya listo, o rechaza con el error tal cual
  * (pásalo por `normalizarError`). Con los valores exactos instalados antes. El login fallido de
  * tedious (ELOGIN) no trae el número del servidor: se toma del último `errorMessage` que llegó
- * durante el login (18456 y compañía).
+ * durante el login (18456 y compañía). Con Microsoft Entra, antes instala el enganche que lleva
+ * el FEDAUTHINFO a la credencial (`o.manejadorTedious` y `o.versionTedious`, solo las pruebas).
  */
 function conectar(config, o = {}) {
   const tedious = o.tedious || cargarTedious()
@@ -191,6 +267,10 @@ function conectar(config, o = {}) {
   return new Promise((resolve, reject) => {
     let conexion
     try {
+      const a = config && config.authentication
+      if (a && a.options && entra.esCredencialEntra(a.options.credential)) {
+        entra.instalarEngancheFedAuth({ versionEsperada: VERSION_TEDIOUS, version: o.versionTedious, modulo: o.manejadorTedious })
+      }
       conexion = new tedious.Connection(config)
     } catch (e) {
       reject(e)
@@ -281,7 +361,7 @@ function errorDeConexion(d) {
   const tlsMalo = causaTls(err)
   if (tlsMalo) {
     return {
-      mensaje: mensajeCertificado(servidor, tlsMalo, true),
+      mensaje: mensajeCertificado(servidor, tlsMalo, admiteConfiar(con)),
       codigo: 'TESSERA-MSSQL-CERTIFICADO',
       clase: 'servidor'
     }
@@ -312,6 +392,24 @@ function errorDeConexion(d) {
   return null
 }
 
+/** ¿Puede el remedio de un certificado no verificado ser confiar en él? No con una autenticación que exige verificarlo. */
+function admiteConfiar(con) {
+  return !exigeCifradoVerificado(con && esAutenticacion(con.autenticacion) ? con.autenticacion : 'sql')
+}
+
+/** El EFEDAUTH de tedious sin un error de Entra dentro que lo explique, o null. */
+function errorSinToken(codigo) {
+  return codigo === 'EFEDAUTH' ? { mensaje: textosTdb().entra.sinToken, codigo: 'TESSERA-MSSQL-ENTRA', clase: 'servidor' } : null
+}
+
+/** El primer error propio ('TESSERA-…') del error o de los que cuelgan de él (el de Entra llega dentro del EFEDAUTH), o null. */
+function errorPropio(err) {
+  for (const e of [err, ...erroresDe(err)]) {
+    if (e && typeof e.codigo === 'string' && e.codigo.startsWith('TESSERA-')) return e
+  }
+  return null
+}
+
 /** El error de una petición: manda el primero, el resto va a `detalle`; la clase sale de ECANCEL, ETIMEOUT y `esPerdida`. */
 function errorDePeticion(err, lista, primero, codigoTedious) {
   const e = { mensaje: String(primero.message || (err && err.message) || 'Error desconocido de SQL Server'), clase: 'servidor' }
@@ -335,14 +433,17 @@ function errorDePeticion(err, lista, primero, codigoTedious) {
  * instancia para los mensajes de conexión.
  */
 function normalizarError(err, con) {
-  if (err && typeof err.codigo === 'string' && err.codigo.startsWith('TESSERA-')) {
-    return { mensaje: String(err.message), codigo: err.codigo, clase: 'servidor' }
-  }
+  const propio = errorPropio(err)
+  if (propio) return { mensaje: String(propio.message), codigo: propio.codigo, clase: 'servidor' }
   const lista = erroresDe(err)
   const primero = lista[0] || err || {}
   const codigoTedious = typeof primero.code === 'string' ? primero.code : typeof (err && err.code) === 'string' ? err.code : ''
   const servidor = con && con.host ? (con.instancia ? `${con.host}\\${con.instancia}` : servidorDeMensaje(con)) : 'el servidor'
-  return errorDeConexion({ err, con, primero, codigo: codigoTedious, servidor }) ?? errorDePeticion(err, lista, primero, codigoTedious)
+  return (
+    errorDeConexion({ err, con, primero, codigo: codigoTedious, servidor }) ??
+    errorSinToken(codigoTedious) ??
+    errorDePeticion(err, lista, primero, codigoTedious)
+  )
 }
 
 /**
@@ -383,9 +484,14 @@ module.exports = {
   TOPE_BLOQUEO_MS,
   CODIGO_BLOQUEO,
   INFOS_DE_CONTEXTO,
+  SQL_EDICION,
+  EDICION_ANALITICA,
+  sqlTrasAbrir,
+  admiteSondaTransaccion,
   AUTENTICACIONES,
   esAutenticacion,
   pideDominio,
+  exigeCifradoVerificado,
   errorSqlServer,
   certificadosDeConfianza,
   tlsDe,

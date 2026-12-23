@@ -90,14 +90,22 @@ function preguntaContrasena(prompt: string, c: ConexionAskpass): true | 'otra-co
 }
 
 /**
+ * ¿Es `destino`, un `usuario@host` entero tal como lo imprime ssh, el de esta conexión? El host, sin mirar
+ * mayúsculas: ssh lo escribe en minúsculas.
+ */
+export function esSuDestino(destino: string, c: Pick<ConexionAskpass, 'usuario' | 'host'>): boolean {
+  const host = hostTrasUsuario(destino, c.usuario, Number.MAX_SAFE_INTEGER)
+  return host !== null && sinCaja(host, c.host)
+}
+
+/**
  * Por keyboard-interactive ssh antepone «(usuario@host) » a lo que pregunta el servidor: se contesta solo
  * si es la contraseña. `null` si no tiene esa forma.
  */
 function preguntaKbd(prompt: string, c: ConexionAskpass): true | 'otra-conexion' | 'desconocida' | null {
   const cierre = prompt.indexOf(') ')
   if (!prompt.startsWith('(') || cierre < 0) return null
-  const host = hostTrasUsuario(prompt.slice(1, cierre), c.usuario, Number.MAX_SAFE_INTEGER)
-  if (host === null || !sinCaja(host, c.host)) return 'otra-conexion'
+  if (!esSuDestino(prompt.slice(1, cierre), c)) return 'otra-conexion'
   return PREGUNTA_KBD.test(prompt.slice(cierre + 2)) ? true : 'desconocida'
 }
 

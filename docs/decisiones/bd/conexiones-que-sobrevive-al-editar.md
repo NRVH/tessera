@@ -1,7 +1,8 @@
 # Qué sobrevive a editar una conexión
 
 - **Estado:** vigente
-- **Ámbito:** `src/main/db/conservarAlEditar.ts`, `AlmacenConexiones.actualizar`
+- **Ámbito:** `src/main/db/conservarAlEditar.ts`, `AlmacenConexiones.actualizar`,
+  `src/renderer/src/features/bd/borradorConexion.ts`
 
 ## Contexto
 
@@ -14,6 +15,12 @@ por cambiar el alias.
 Cada dato tiene su regla:
 
 - **Contraseña:** `undefined` conserva la guardada, `''` la borra, un texto la sustituye (ya cifrada).
+  Conservar, solo si sirve para lo mismo (`mismaClaseDeSecreto` de `shared/motores/autenticacion.ts`): la
+  contraseña de una cuenta (`sql`, `ntlm`) y el secreto de cliente de Entra (`entraPrincipal`) son de clases
+  distintas. Si la clase cambia y no se escribe uno nuevo, el guardado se quita y la verificación cae con él:
+  si no, la contraseña de SQL viajaría a Entra como secreto de cliente, o el secreto de cliente iría al servidor
+  como contraseña. Una autenticación guardada que esta versión no reconoce no se sabe para qué era: tampoco se
+  conserva. El formulario lo refleja: al cambiar de clase vacía lo escrito y deja de decir "(sin cambios)".
 - **`driverId`:** se conserva si no cambian host ni puerto.
 - **`verificadaEn`:** solo si no cambió nada de lo probado (destino, instancia, SRV, opciones, autenticación,
   dominio, cifrado, usuario, contraseña). El entorno no cuenta: no cambia el destino.
